@@ -133,8 +133,8 @@ class HybridRagBackend:
 
         if not qdrant_url:
             raise RuntimeError(
-                "QDRANT_URL is not configured. Set QDRANT_URL to your Qdrant Cloud URL "
-                "(or ':memory:' explicitly in isolated tests)."
+                "QDRANT_URL is not configured. Set QDRANT_URL (e.g. http://localhost:6333 "
+                "for local Docker Qdrant, or ':memory:' explicitly in isolated tests)."
             )
 
         if qdrant_url == ":memory:":
@@ -147,7 +147,11 @@ class HybridRagBackend:
                 sparse_model=sparse_model,
             )
         else:
-            self._client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key or None)
+            self._client = QdrantClient(
+                url=qdrant_url,
+                api_key=qdrant_api_key or None,
+                check_compatibility=False,
+            )
         return self._client
 
     def hybrid_search(

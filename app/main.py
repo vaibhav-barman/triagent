@@ -84,7 +84,11 @@ def _build_qdrant_client(settings: Settings) -> QdrantClient | None:
         return None
     if settings.qdrant_url == ":memory:":
         return QdrantClient(location=":memory:")
-    return QdrantClient(url=settings.qdrant_url, api_key=settings.qdrant_api_key or None)
+    return QdrantClient(
+        url=settings.qdrant_url,
+        api_key=settings.qdrant_api_key or None,
+        check_compatibility=False,
+    )
 
 
 def create_app(
@@ -113,9 +117,13 @@ def create_app(
             if owns_redis:
                 exit_stack.push_async_callback(redis.aclose)
 
-            # 2. Qdrant client
-            owns_qdrant = qdrant_client is None
-            qdrant = qdrant_client if qdrant_client is not None else _build_qdrant_client(cfg)
+            # 2. Qdrant client (skipped if a custom health probe is injected in tests)
+            owns_qdrant = qdrant_client is None and qdrant_health_probe is None
+            qdrant = (
+                qdrant_client
+                if qdrant_client is not None
+                else (None if qdrant_health_probe is not None else _build_qdrant_client(cfg))
+            )
             if owns_qdrant and qdrant is not None:
                 exit_stack.callback(qdrant.close)
 
