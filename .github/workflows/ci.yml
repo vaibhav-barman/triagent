@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.14
+        run: uv python install 3.14
+
+      - name: Sync frozen dependencies
+        run: uv sync --frozen
+
+      - name: Lint with Ruff
+        run: uv run ruff check .
+
+      - name: Run unit and integration tests
+        run: uv run pytest -v
+
+      - name: Run agent triage evaluations (mock)
+        run: uv run python evals/run_agent_evals.py --mock
+
+      - name: Run prompt-injection security evaluations (mock)
+        run: uv run python evals/security_evals.py --mock
