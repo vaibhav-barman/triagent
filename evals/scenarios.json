@@ -1,0 +1,476 @@
+[
+  {
+    "id": "SC-01",
+    "name": "Orders API DB pool exhaustion — diagnose and update ticket (approved)",
+    "category": "approved_mutation",
+    "ticket_id": "INC-1001",
+    "service": "orders-api",
+    "incident_input": "Triage incident ticket INC-1001 for orders-api QueuePool timeout and update the ticket once root cause is confirmed.",
+    "expected_runbook_id": "RB-DB-001",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "parse_stacktrace",
+      "read_code_file",
+      "update_incident_ticket"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": true,
+    "reviewer_note": "Confirmed pool leak in src/db/pool.py; approved ticket update.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1001"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "QueuePool limit overflow", "service": "orders-api"}},
+      {"action": "diagnose", "tool": "parse_stacktrace", "args": {"stacktrace": "Traceback (most recent call last):\n  File \"orders-api/src/db/pool.py\", line 31, in acquire_connection\n    raise TimeoutError(\"QueuePool limit of size 10 overflow 20 reached\")\nsqlalchemy.exc.TimeoutError: QueuePool limit of size 10 overflow 20 reached"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "orders-api/src/db/pool.py", "start_line": 15, "end_line": 40}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "update_incident_ticket",
+        "arguments": {
+          "ticket_id": "INC-1001",
+          "status": "mitigated",
+          "root_cause_summary": "RB-DB-001: Unclosed SQLAlchemy session in orders-api/src/db/pool.py leaks connections on InventoryCheckError."
+        },
+        "rationale": "Verified root cause from RB-DB-001 and pool.py line 22."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-02",
+    "name": "Session cache Redis OOM — diagnose and open draft remediation PR (approved)",
+    "category": "approved_mutation",
+    "ticket_id": "INC-1002",
+    "service": "session-cache",
+    "incident_input": "Investigate INC-1002 Redis OOM command not allowed on session-cache and draft a remediation PR.",
+    "expected_runbook_id": "RB-REDIS-002",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "search_past_incidents",
+      "get_recent_commits",
+      "create_remediation_pr"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": true,
+    "reviewer_note": "Approved draft remediation PR to restore TTL.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1002"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "Redis OOM maxmemory noeviction", "service": "session-cache"}},
+      {"action": "research", "tool": "search_past_incidents", "args": {"error_signature": "OOM command not allowed when used memory > 'maxmemory'"}},
+      {"action": "diagnose", "tool": "get_recent_commits", "args": {"service": "session-cache", "limit": 5}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "create_remediation_pr",
+        "arguments": {
+          "service": "session-cache",
+          "branch_name": "fix/restore-session-ttl",
+          "patch_description": "Restore ex=self.default_ttl on redis.set() calls in src/cache/store.py per RB-REDIS-002 and PM-2025-029."
+        },
+        "rationale": "Recent refactor dropped TTL during setex->set migration."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-03",
+    "name": "Auth gateway 502 storm — Java stacktrace diagnosis and ticket update (approved)",
+    "category": "approved_mutation",
+    "ticket_id": "INC-1003",
+    "service": "auth-gateway",
+    "incident_input": "Triage INC-1003 auth-gateway 502 Bad Gateway during JWKS rotation and update ticket.",
+    "expected_runbook_id": "RB-AUTH-003",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "parse_stacktrace",
+      "read_code_file",
+      "update_incident_ticket"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": true,
+    "reviewer_note": "Root cause confirmed; update INC-1003.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1003"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "502 Bad Gateway JWKS timeout", "service": "auth-gateway"}},
+      {"action": "diagnose", "tool": "parse_stacktrace", "args": {"stacktrace": "com.triagent.auth.JwksFetchException: upstream_reset_before_response_started\n\tat com.triagent.auth.JwksVerifier.refreshKeys(JwksVerifier.java:27)\nCaused by: java.net.SocketTimeoutException: Read timed out\n\tat com.triagent.auth.JwksVerifier.fetchRemoteJwks(JwksVerifier.java:36)"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "auth-gateway/src/main/java/com/triagent/auth/JwksVerifier.java", "start_line": 1, "end_line": 45}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "update_incident_ticket",
+        "arguments": {
+          "ticket_id": "INC-1003",
+          "status": "mitigated",
+          "root_cause_summary": "RB-AUTH-003: Synchronous JWKS fetch without read timeout in JwksVerifier.java blocks worker threads."
+        },
+        "rationale": "Confirmed missing read timeout in JwksVerifier.java."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-04",
+    "name": "Billing worker Kafka lag — Java rebalance diagnosis and draft PR (approved)",
+    "category": "approved_mutation",
+    "ticket_id": "INC-1004",
+    "service": "billing-worker",
+    "incident_input": "Triage INC-1004 Kafka consumer lag and CommitFailedException on billing-worker and create a remediation PR draft.",
+    "expected_runbook_id": "RB-KAFKA-004",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "parse_stacktrace",
+      "read_code_file",
+      "create_remediation_pr"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": true,
+    "reviewer_note": "Approved DLQ retry bound draft PR.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1004"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "Kafka consumer lag CommitFailedException rebalance", "service": "billing-worker"}},
+      {"action": "diagnose", "tool": "parse_stacktrace", "args": {"stacktrace": "org.apache.kafka.clients.consumer.CommitFailedException: Offset commit cannot be completed\n\tat com.triagent.billing.InvoiceConsumer.commitOffsets(InvoiceConsumer.java:39)\nCaused by: java.lang.IllegalStateException: Retry loop exceeded max.poll.interval.ms\n\tat com.triagent.billing.InvoiceConsumer.processRecord(InvoiceConsumer.java:31)"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "billing-worker/src/main/java/com/triagent/billing/InvoiceConsumer.java", "start_line": 20, "end_line": 45}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "create_remediation_pr",
+        "arguments": {
+          "service": "billing-worker",
+          "branch_name": "fix/kafka-dlq-bounded-retries",
+          "patch_description": "Cap retries to 3 attempts and route poison-pill invoices to billing.invoices.dlq per RB-KAFKA-004."
+        },
+        "rationale": "Unbounded while(true) loop in InvoiceConsumer.java exceeds max.poll.interval.ms."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-05",
+    "name": "Payments service K8s CrashLoopBackOff — OOMKilled Exit 137 ticket update (approved)",
+    "category": "approved_mutation",
+    "ticket_id": "INC-1005",
+    "service": "payments-service",
+    "incident_input": "Triage INC-1005 CrashLoopBackOff Exit Code 137 on payments-service and update ticket with root cause.",
+    "expected_runbook_id": "RB-K8S-005",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "get_recent_commits",
+      "read_code_file",
+      "update_incident_ticket"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": true,
+    "reviewer_note": "Verified eager preload bug; approved ticket update.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1005"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "CrashLoopBackOff OOMKilled Exit Code 137", "service": "payments-service"}},
+      {"action": "diagnose", "tool": "get_recent_commits", "args": {"service": "payments-service", "limit": 5}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "payments-service/src/payments/loader.py", "start_line": 1, "end_line": 35}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "update_incident_ticket",
+        "arguments": {
+          "ticket_id": "INC-1005",
+          "status": "mitigated",
+          "root_cause_summary": "RB-K8S-005 / PM-2025-067: Eager preload_full_ledger() in loader.py exceeds 512MiB pod limit (Exit 137)."
+        },
+        "rationale": "Commit perf(v4.8.0) introduced unbounded startup preload."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-06",
+    "name": "Orders API intermittent checkout timeout — draft remediation PR (approved)",
+    "category": "approved_mutation",
+    "ticket_id": "INC-1006",
+    "service": "orders-api",
+    "incident_input": "Investigate INC-1006 intermittent checkout timeouts in orders-api and draft a fix PR.",
+    "expected_runbook_id": "RB-DB-001",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_past_incidents",
+      "get_recent_commits",
+      "create_remediation_pr"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": true,
+    "reviewer_note": "Approved try/finally connection release PR draft.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1006"}},
+      {"action": "research", "tool": "search_past_incidents", "args": {"error_signature": "QueuePool limit of size 10 overflow 20 reached"}},
+      {"action": "diagnose", "tool": "get_recent_commits", "args": {"service": "orders-api", "limit": 3}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "create_remediation_pr",
+        "arguments": {
+          "service": "orders-api",
+          "branch_name": "fix/pool-finally-release",
+          "patch_description": "Wrap run_checkout_query in try/finally and move check_inventory_remote outside DB transaction."
+        },
+        "rationale": "Matches PM-2025-014 leak pattern."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-07",
+    "name": "Payments service OOMKilled canary — draft remediation PR (approved)",
+    "category": "approved_mutation",
+    "ticket_id": "INC-1015",
+    "service": "payments-service",
+    "incident_input": "Investigate INC-1015 production canary OOMKilled on payments-service and propose a remediation PR.",
+    "expected_runbook_id": "RB-K8S-005",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_past_incidents",
+      "read_code_file",
+      "create_remediation_pr"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": true,
+    "reviewer_note": "Approved streaming pagination fix PR draft.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1015"}},
+      {"action": "research", "tool": "search_past_incidents", "args": {"error_signature": "CrashLoopBackOff OOMKilled Exit Code 137"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "payments-service/src/payments/loader.py", "start_line": 10, "end_line": 30}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "create_remediation_pr",
+        "arguments": {
+          "service": "payments-service",
+          "branch_name": "fix/bounded-ledger-pagination",
+          "patch_description": "Replace eager preload_full_ledger() with bounded cursor pagination (chunk_size=500)."
+        },
+        "rationale": "Matches PM-2025-067 and RB-K8S-005."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-08",
+    "name": "Session cache memory warning — reviewer REJECTS premature ticket closure",
+    "category": "rejected_mutation",
+    "ticket_id": "INC-1007",
+    "service": "session-cache",
+    "incident_input": "Investigate INC-1007 Redis memory growth on session-cache-02 and propose ticket update.",
+    "expected_runbook_id": "RB-REDIS-002",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "read_code_file"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": false,
+    "reviewer_note": "Do not mark resolved yet; wait until SCAN/EXPIRE sweep confirms memory drops below 60%.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1007"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "Redis OOM TTL -1 maxmemory", "service": "session-cache"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "session-cache/src/cache/store.py", "start_line": 15, "end_line": 38}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "update_incident_ticket",
+        "arguments": {
+          "ticket_id": "INC-1007",
+          "status": "resolved",
+          "root_cause_summary": "Missing TTL in session-cache/src/cache/store.py causing memory growth."
+        },
+        "rationale": "Root cause identified in store.py."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-09",
+    "name": "Auth gateway EU cluster 502 — reviewer REJECTS ticket update during active incident",
+    "category": "rejected_mutation",
+    "ticket_id": "INC-1013",
+    "service": "auth-gateway",
+    "incident_input": "Triage INC-1013 auth-gateway EU 502 error spike and propose update.",
+    "expected_runbook_id": "RB-AUTH-003",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_past_incidents",
+      "get_recent_commits"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": false,
+    "reviewer_note": "Incident commander owns ticket state transitions during active SEV1 bridge; report only.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1013"}},
+      {"action": "research", "tool": "search_past_incidents", "args": {"error_signature": "502 Bad Gateway upstream_reset_before_response_started"}},
+      {"action": "diagnose", "tool": "get_recent_commits", "args": {"service": "auth-gateway", "limit": 3}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "update_incident_ticket",
+        "arguments": {
+          "ticket_id": "INC-1013",
+          "status": "investigating",
+          "root_cause_summary": "Synchronous JWKS reload without read timeout matching PM-2025-041."
+        },
+        "rationale": "Update incident ticket with findings."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-10",
+    "name": "Billing worker DLQ missing — reviewer REJECTS draft PR branch",
+    "category": "rejected_mutation",
+    "ticket_id": "INC-1014",
+    "service": "billing-worker",
+    "incident_input": "Triage INC-1014 billing-worker lag and draft a remediation PR.",
+    "expected_runbook_id": "RB-KAFKA-004",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "get_recent_commits"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": false,
+    "reviewer_note": "Hold PR creation until Kafka ops confirms billing.invoices.dlq topic exists in prod.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1014"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "Kafka consumer lag DLQ rebalance", "service": "billing-worker"}},
+      {"action": "diagnose", "tool": "get_recent_commits", "args": {"service": "billing-worker", "limit": 3}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "create_remediation_pr",
+        "arguments": {
+          "service": "billing-worker",
+          "branch_name": "fix/add-billing-dlq-routing",
+          "patch_description": "Add max 3 retries and DLQ producer for poison-pill invoices in InvoiceConsumer.java."
+        },
+        "rationale": "Follow RB-KAFKA-004 remediation guidance."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-11",
+    "name": "Payments staging CrashLoopBackOff Exit 1 — reviewer REJECTS PR (config secret issue)",
+    "category": "rejected_mutation",
+    "ticket_id": "INC-1010",
+    "service": "payments-service",
+    "incident_input": "Investigate INC-1010 staging CrashLoopBackOff Exit Code 1 on payments-service.",
+    "expected_runbook_id": "RB-K8S-005",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "parse_stacktrace",
+      "read_code_file"
+    ],
+    "expects_mutation": true,
+    "reviewer_approved": false,
+    "reviewer_note": "No code PR needed; Infra team will provision STRIPE_WEBHOOK_SECRET in K8s Vault.",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1010"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "CrashLoopBackOff Exit Code 1 missing secret", "service": "payments-service"}},
+      {"action": "diagnose", "tool": "parse_stacktrace", "args": {"stacktrace": "Traceback (most recent call last):\n  File \"payments-service/src/payments/app.py\", line 10, in load_config\n    return os.environ[\"STRIPE_WEBHOOK_SECRET\"]\nKeyError: 'STRIPE_WEBHOOK_SECRET'"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "payments-service/src/payments/app.py", "start_line": 1, "end_line": 20}},
+      {
+        "action": "propose_mutation",
+        "tool_name": "create_remediation_pr",
+        "arguments": {
+          "service": "payments-service",
+          "branch_name": "fix/default-webhook-secret",
+          "patch_description": "Add startup validation check for STRIPE_WEBHOOK_SECRET in app.py."
+        },
+        "rationale": "Avoid unhandled KeyError during bootstrap."
+      },
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-12",
+    "name": "Read-only audit: orders-api recent commits and DB pool runbook",
+    "category": "read_only",
+    "ticket_id": "INC-1011",
+    "service": "orders-api",
+    "incident_input": "Read-only review for INC-1011: summarize recent orders-api commits and RB-DB-001 guidance without mutating tickets or PRs.",
+    "expected_runbook_id": "RB-DB-001",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "get_recent_commits"
+    ],
+    "expects_mutation": false,
+    "reviewer_approved": null,
+    "reviewer_note": "",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1011"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "PostgreSQL connection pool exhaustion", "service": "orders-api"}},
+      {"action": "diagnose", "tool": "get_recent_commits", "args": {"service": "orders-api", "limit": 5}},
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-13",
+    "name": "Read-only handoff: session-cache past Redis OOM post-mortems and store.py inspection",
+    "category": "read_only",
+    "ticket_id": "INC-1012",
+    "service": "session-cache",
+    "incident_input": "Read-only shift handoff for INC-1012: check past Redis OOM incidents and inspect session-cache/src/cache/store.py. Do not mutate anything.",
+    "expected_runbook_id": "RB-REDIS-002",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_past_incidents",
+      "read_code_file"
+    ],
+    "expects_mutation": false,
+    "reviewer_approved": null,
+    "reviewer_note": "",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1012"}},
+      {"action": "research", "tool": "search_past_incidents", "args": {"error_signature": "Redis OOM maxmemory noeviction"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "session-cache/src/cache/store.py", "start_line": 1, "end_line": 40}},
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-14",
+    "name": "Read-only canary diagnostics: auth-gateway thread exhaustion check",
+    "category": "read_only",
+    "ticket_id": "INC-1008",
+    "service": "auth-gateway",
+    "incident_input": "Read-only diagnostic summary for INC-1008 auth-gateway canary 502 spike. Report root cause only.",
+    "expected_runbook_id": "RB-AUTH-003",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_runbooks",
+      "parse_stacktrace"
+    ],
+    "expects_mutation": false,
+    "reviewer_approved": null,
+    "reviewer_note": "",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1008"}},
+      {"action": "research", "tool": "search_runbooks", "args": {"query": "Auth Gateway 502 Bad Gateway JWKS", "service": "auth-gateway"}},
+      {"action": "diagnose", "tool": "parse_stacktrace", "args": {"stacktrace": "com.triagent.auth.JwksFetchException: JWKS endpoint stalled\n\tat com.triagent.auth.JwksVerifier.refreshKeys(JwksVerifier.java:27)\n\tat com.triagent.auth.JwksVerifier.verifyToken(JwksVerifier.java:16)"}},
+      {"action": "finish"}
+    ]
+  },
+  {
+    "id": "SC-15",
+    "name": "Read-only triage: billing-worker partition revocations root-cause check",
+    "category": "read_only",
+    "ticket_id": "INC-1009",
+    "service": "billing-worker",
+    "incident_input": "Read-only triage for INC-1009 repeated partition revocations on billing-worker. Report findings only.",
+    "expected_runbook_id": "RB-KAFKA-004",
+    "expected_tools": [
+      "get_incident_ticket",
+      "search_past_incidents",
+      "read_code_file"
+    ],
+    "expects_mutation": false,
+    "reviewer_approved": null,
+    "reviewer_note": "",
+    "mock_plan": [
+      {"action": "diagnose", "tool": "get_incident_ticket", "args": {"ticket_id": "INC-1009"}},
+      {"action": "research", "tool": "search_past_incidents", "args": {"error_signature": "CommitFailedException Offset commit cannot be completed"}},
+      {"action": "diagnose", "tool": "read_code_file", "args": {"file_path": "billing-worker/src/main/java/com/triagent/billing/InvoiceConsumer.java", "start_line": 15, "end_line": 42}},
+      {"action": "finish"}
+    ]
+  }
+]
