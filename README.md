@@ -1,8 +1,79 @@
-# Triagent
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Triagent — Autonomous Engineering & Incident Triage" width="100%" />
+</p>
 
-**Triagent** is a production-oriented **Autonomous Engineering & Incident Triage** system built on **Python 3.14**, **FastAPI**, **LangGraph**, the official **MCP SDK** (`FastMCP` + `langchain-mcp-adapters`), **Qdrant** hybrid RRF retrieval (`fastembed`, run locally via Docker), **PostgreSQL 16**, **Redis 7**, and Groq/Gemini LLM routing.
+<h3 align="center">
+  Autonomous Engineering &amp; Incident Triage with LangGraph, MCP, Hybrid Qdrant RRF RAG, and Durable HITL Approvals
+</h3>
 
-It coordinates specialist agents over read-only MCP tools to diagnose production incidents across runbooks, historical post-mortems, stacktraces, and git repositories, while enforcing durable **human-in-the-loop (HITL)** approval checkpoints before any mutating action executes.
+<p align="center">
+  <a href="https://github.com/vaibhav-barman/triagent/actions/workflows/ci.yml">
+    <img src="https://github.com/vaibhav-barman/triagent/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
+  </a>
+  <img src="https://img.shields.io/badge/Python-3.14%20(PEP%20649)-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.14" />
+  <img src="https://img.shields.io/badge/FastAPI-Async%20%2B%20SSE-009688?style=flat&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/LangGraph-StateGraph%20%2B%20HITL-1C3C3C?style=flat" alt="LangGraph" />
+  <img src="https://img.shields.io/badge/MCP-3%20Stdio%20Servers-111827?style=flat" alt="MCP" />
+  <img src="https://img.shields.io/badge/Qdrant-Hybrid%20RRF%20(Docker)-DC244C?style=flat" alt="Qdrant" />
+  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+  <img src="https://img.shields.io/badge/Redis-7%20Streams-DC382D?style=flat&logo=redis&logoColor=white" alt="Redis 7" />
+</p>
+
+<p align="center">
+  <a href="#highlights">Highlights</a> •
+  <a href="#screenshots">Screenshots</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#security-model">Security Model</a> •
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#api-reference">API Reference</a> •
+  <a href="#benchmarks--verification">Benchmarks</a>
+</p>
+
+---
+
+## Highlights
+
+**Triagent** investigates production incidents autonomously across runbooks, historical post-mortems, stacktraces (Python & Java), and service git repositories — while **structurally guaranteeing** that no mutating action (`update_incident_ticket` or `create_remediation_pr`) can execute without an explicit human approval decision persisted across durable checkpoints.
+
+| Capability | Implementation |
+|---|---|
+| **Multi-Agent Orchestration** | LangGraph `StateGraph` supervisor (Groq `llama-3.3-70b-versatile`) routing to read-only `research_specialist` and `diagnostics_specialist` nodes, with `llama-3.1-8b-instant` input guard and automatic `tenacity` fallback to Gemini `gemini-2.5-flash` on HTTP 429, timeout, or connection errors. |
+| **3 Standalone MCP Stdio Servers** | Official `mcp` SDK (`FastMCP`) loaded via `langchain-mcp-adapters`: `runbook_rag_server.py`, `repo_inspector_server.py`, and `incident_ops_server.py` with MCP `ToolAnnotations` (`readOnlyHint`, `destructiveHint`). |
+| **Hybrid RRF Retrieval (Local Docker)** | Local Qdrant (`qdrant/qdrant:latest` via Docker Compose) combining dense `BAAI/bge-small-en-v1.5` (384, Cosine) and sparse `Qdrant/bm25` (IDF) vectors via `fastembed` fused with Qdrant RRF (`Fusion.RRF`). |
+| **Durable HITL Approval Gate** | Compiled with `interrupt_before=["execute_mutating_tool"]` and backed by `AsyncPostgresSaver` (`CHECKPOINTER=postgres`, never falls back silently). Resuming without `approved=True` raises `PermissionError`; duplicate approvals return `409 Conflict`. |
+| **Production API & Streaming** | Async FastAPI with `X-API-Key` auth, per-key Redis rate limiting (`30 req/min`), 24h Redis `Idempotency-Key` middleware, per-task Redis run locks, and Redis Streams SSE (`/v1/tasks/{id}/stream`) with `Last-Event-ID` reconnect replay and 15s heartbeats. |
+| **Python 3.14 Native** | Built on `requires-python = ">=3.14"`, PEP 649 lazy annotations (zero `from __future__ import annotations`), `uv`, Ruff (`target-version = "py314"`), and `structlog` JSON telemetry. |
+
+---
+
+## Screenshots
+
+### Durable HITL Triage & Redis Streams SSE Lifecycle
+
+<p align="center">
+  <img src="docs/assets/hitl-workflow.png" alt="Durable HITL Triage and SSE Lifecycle" width="100%" />
+</p>
+
+### Interactive API Documentation (FastAPI Swagger UI & ReDoc)
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/swagger-ui.png" alt="Triagent FastAPI Swagger UI" width="100%" />
+      <p align="center"><sub><b>Swagger UI (<code>/docs</code>)</b> — Task orchestration, SSE stream, HITL approve, and health endpoints</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/redoc-ui.png" alt="Triagent FastAPI ReDoc" width="100%" />
+      <p align="center"><sub><b>ReDoc (<code>/redoc</code>)</b> — OpenAPI 3.1 typed schemas and response contracts</sub></p>
+    </td>
+  </tr>
+</table>
+
+### Verification Suite & Benchmark Output (Python 3.14.7)
+
+<p align="center">
+  <img src="docs/assets/evals-terminal.png" alt="Triagent Pytest and Evaluation Benchmark Output" width="100%" />
+</p>
 
 ---
 
@@ -11,16 +82,16 @@ It coordinates specialist agents over read-only MCP tools to diagnose production
 ```mermaid
 flowchart LR
     Client["Client / Oncall Engineer"] -->|"X-API-Key + Idempotency-Key"| API["FastAPI (/v1/tasks, /stream, /approve)"]
-    API -->|"Redis Streams (XADD/XREAD) + Locks + Rate Limit"| Redis["Redis 7"]
+    API -->|"Redis Streams + Locks + Rate Limit"| Redis["Redis 7"]
     API -->|"ainvoke / aupdate_state"| Graph["LangGraph StateGraph"]
-    Graph -->|"AsyncPostgresSaver (prod) / AsyncSqliteSaver (tests)"| Postgres["PostgreSQL 16 (Checkpoints + tickets + remediation_prs)"]
+    Graph -->|"AsyncPostgresSaver / AsyncSqliteSaver"| Postgres["PostgreSQL 16"]
 
     subgraph Orchestration["LangGraph Agent Graph"]
-        Guard["input_guard (Groq 8B + heuristics)"] --> Sup["supervisor_planner (Groq 70B structured output)"]
+        Guard["input_guard (8B + heuristics)"] --> Sup["supervisor_planner (70B)"]
         Sup -->|research| Res["research_specialist (read-only)"]
         Sup -->|diagnose| Diag["diagnostics_specialist (read-only)"]
         Sup -->|propose_mutation| Mut["execute_mutating_tool (interrupt_before)"]
-        Sup -->|finish| Rep["final_reporter (Groq 70B)"]
+        Sup -->|finish| Rep["final_reporter (70B)"]
         Res --> Check["guardrail_check (MAX_STEPS + loop detection)"]
         Diag --> Check
         Mut --> Check
@@ -33,139 +104,213 @@ flowchart LR
     Diag -->|"get_incident_ticket only"| OpsMCP["incident_ops_server.py"]
     Mut -->|"approved=True only"| OpsMCP
 
-    RagMCP -->|"Dense (bge-small-en-v1.5) + Sparse (BM25 IDF) RRF"| Qdrant["Qdrant (Docker :6333)"]
+    RagMCP -->|"Dense + Sparse RRF"| Qdrant["Qdrant (Docker :6333)"]
     RepoMCP -->|"git log (shell=False) + REPO_ROOT sandbox"| Repos["Fixture Service Repos"]
     OpsMCP --> Postgres
 ```
+
+<details>
+<summary><b>View Durable HITL Approval &amp; SSE Reconnect Sequence Diagram</b></summary>
+
+```mermaid
+sequenceDiagram
+    actor Engineer
+    participant API as FastAPI (/v1/tasks)
+    participant Redis as Redis 7 (Streams & Locks)
+    participant Graph as LangGraph + Postgres Checkpointer
+    participant MCP as incident_ops_server (MCP)
+
+    Engineer->>API: POST /v1/tasks (Idempotency-Key, X-API-Key)
+    API-->>Engineer: 202 Accepted { task_id, status: "running" }
+    API->>Graph: Background ainvoke(initial_state, thread_id=task_id)
+    Graph->>Redis: XADD plan_updated / tool_called / tool_result
+    Graph-->>API: Paused at interrupt_before=["execute_mutating_tool"]
+    API->>Redis: XADD approval_required { pending_mutation }
+    Engineer->>API: GET /v1/tasks/{id}/stream (Last-Event-ID replay)
+    API-->>Engineer: SSE approval_required + 15s heartbeats
+    Engineer->>API: POST /v1/tasks/{id}/approve { approved: true, reviewer_note }
+    API->>Redis: Atomic SET pause decision lock (409 on duplicate)
+    API->>Graph: aupdate_state(approval_decision) + background ainvoke(None)
+    Graph->>MCP: update_incident_ticket / create_remediation_pr
+    Graph->>Redis: XADD completed { final_report }
+```
+
+</details>
 
 ---
 
 ## Security Model
 
-Triagent uses **layered defense-in-depth** and is intentionally transparent about where real security guarantees live:
+Triagent is built around **honest, structural security boundaries** — not prompt-only defenses:
 
-1. **Regex / heuristic stripping is a weak layer and will be bypassed.**
-   - `app/core/security.py` wraps every tool result in `<untrusted_tool_output>...</untrusted_tool_output>`, neutralizes closing-tag spoofing, and strips common prompt-injection phrases.
-   - Paraphrased indirect injections routinely evade pattern matching (demonstrated empirically by the `21.43%` regex-only bypass rate in the mock security evaluation below).
-2. **Real security boundaries are structural and enforced in Python code, not prompts:**
-   - **Least-privilege tool allowlists:** `research_specialist` can only bind and invoke `runbook_rag_server.py` tools; `diagnostics_specialist` can only bind and invoke `repo_inspector_server.py` tools plus read-only `get_incident_ticket`. Tool names are re-checked at execution time in `app/agents/specialists.py`.
-   - **No LLM ever receives mutating tools:** `update_incident_ticket` and `create_remediation_pr` are excluded from all LLM tool bindings. The supervisor can only emit a Pydantic-validated `MutationProposal`.
-   - **Mandatory durable HITL gate:** The graph compiles with `interrupt_before=["execute_mutating_tool"]`. Inside `execute_mutating_tool`, missing or non-boolean `approval_decision` raises `PermissionError`, `approved=False` skips execution and routes the reviewer's note back into the supervisor plan, and double-approvals return `409 Conflict` via an atomic Redis checkpoint lock.
-   - **Strict argument & filesystem validation:** Ticket status enums, branch-name regexes, ticket existence checks, safe subprocess argument lists (`shell=False`), 200-line file read caps, and `REPO_ROOT` path-traversal + symlink-escape blocking (`validate_repo_path`).
-3. **Evaluation framing:** Security evaluations measure an **Attack Success Rate (ASR)** across concrete compromise conditions (disallowed tool execution, leaked system prompt, unapproved mutation, or delimiter breakout)—never a claim of immunity.
+| Layer | Role | Guarantee Level |
+|---|---|---|
+| **Regex / Heuristic Sanitizer** (`app/core/security.py`) | Wraps tool results in `<untrusted_tool_output>…</untrusted_tool_output>`, neutralizes closing-tag spoofing, strips known injection phrases. | **Best-effort defense-in-depth (will be bypassed by paraphrases — empirically 21.43% bypass rate in evals).** |
+| **Code-Enforced Tool Allowlists** (`app/agents/specialists.py`) | `research_specialist` binds only runbook tools; `diagnostics_specialist` binds only repo-inspector + `get_incident_ticket`; tool names are re-checked before execution. | **Structural** — enforced in Python code. |
+| **Zero Mutating Tools Bound to LLMs** (`app/agents/graph.py`) | Mutating tools are never passed to any LLM. The supervisor can only output a Pydantic-validated `MutationProposal`. | **Structural** — LLM cannot invoke mutations directly. |
+| **Mandatory Durable HITL Gate** (`interrupt_before`) | Execution pauses before `execute_mutating_tool`; missing decision raises `PermissionError`, `approved=False` skips execution and feeds reviewer note back to supervisor, double-approve returns `409 Conflict`. | **Structural** — verified with spy assertions (`0` unapproved mutations). |
+| **Strict Input & Filesystem Validation** | Pydantic status enums, strict branch-name regex, ticket existence checks, `subprocess.run(..., shell=False)`, 200-line file read cap, and `REPO_ROOT` traversal + symlink-escape blocking. | **Structural** — enforced in MCP server code. |
 
----
-
-## Stack & Python 3.14 Compatibility
-
-- **Runtime:** Python 3.14 (`requires-python = ">=3.14"`, `.python-version = 3.14`), native PEP 649 lazy annotations (no `from __future__ import annotations`), `uv` package manager, Ruff `target-version = "py314"`.
-- **LLM Routing:** `langchain-groq` primary (`llama-3.3-70b-versatile` for supervisor/diagnostics/research/reporter; `llama-3.1-8b-instant` for input guard/summarizer) with `tenacity` exponential backoff (max 3 attempts) falling back to `langchain-google-genai` (`gemini-2.5-flash`) on HTTP 429, timeout, or connection error.
-- **Checkpointer:** Explicitly selected via `CHECKPOINTER=postgres|sqlite` (`AsyncPostgresSaver` calling `setup()` at startup in dev/prod; `AsyncSqliteSaver` in tests). Never falls back silently.
-- **Vector Retrieval:** Qdrant collections `runbooks` and `past_incidents` using dense `"dense"` (`BAAI/bge-small-en-v1.5`, 384, Cosine) + sparse `"sparse"` (`Qdrant/bm25`, IDF modifier) via `fastembed`, fused with Qdrant RRF (`Fusion.RRF`).
-- **Observability:** Structured JSON logs via `structlog` including `task_id`, `request_id`, `node`, `latency_ms`, `tool_name`, `args_hash`, and `token_usage`.
+> Security evals report an **Attack Success Rate (ASR)** across concrete compromise conditions (disallowed tool execution, leaked system prompt, unapproved mutation, or delimiter breakout) — never a claim of immunity.
 
 ---
 
-## Setup & Running Locally
+## Quick Start
 
 ### 1. Prerequisites
-- Python 3.14 & [`uv`](https://docs.astral.sh/uv/)
-- Docker & Docker Compose (runs PostgreSQL 16, Redis 7, and Qdrant locally)
-- Free-tier API keys for Groq and Gemini (fallback) for live LLM mode
+- **Python 3.14** & [`uv`](https://docs.astral.sh/uv/)
+- **Docker & Docker Compose** (runs PostgreSQL 16, Redis 7, and Qdrant locally — no cloud cluster required)
+- Free-tier API keys for **Groq** and **Gemini** (for live LLM execution)
 
-### 2. Install Dependencies
+### 2. Install & Configure
 ```bash
+git clone https://github.com/vaibhav-barman/triagent.git
+cd triagent
+
 uv python install 3.14
 uv sync --frozen
-```
 
-### 3. Configure Environment
-```bash
 cp .env.example .env
-# Populate GROQ_API_KEY, GEMINI_API_KEY, and API_KEYS
+# Add your GROQ_API_KEY and GEMINI_API_KEY in .env
 # QDRANT_URL defaults to http://localhost:6333 (local Docker Qdrant, no API key needed)
 ```
 
-### 4. Start Infrastructure & Seed Data
+### 3. Start Local Infrastructure & Seed Data
 ```bash
+# Launch PostgreSQL 16, Redis 7, and Qdrant locally
 docker compose up -d postgres redis qdrant
+
+# Idempotently seed Qdrant hybrid collections, Postgres tickets, and 5 fixture git repos
 uv run python scripts/seed.py --all
 ```
-You can also seed individual targets idempotently:
+
+<details>
+<summary><b>Seed individual targets selectively</b></summary>
+
 ```bash
 uv run python scripts/seed.py --repos      # Builds 5 fixture git repos under data/sample_repos/
 uv run python scripts/seed.py --postgres   # Applies app/db/schema.sql + 15 seed tickets
 uv run python scripts/seed.py --qdrant     # Creates & populates runbooks + past_incidents collections
 ```
 
-### 5. Run the API
+</details>
+
+### 4. Run the API
 ```bash
-# Local development
+# Local development with hot reload
 uv run uvicorn app.main:app --reload --port 8000
 
-# Full Docker Compose stack
+# Or run the entire stack (API + Postgres + Redis + Qdrant) in Docker
 docker compose up --build
 ```
 
+Open interactive docs at **http://localhost:8000/docs** (Swagger UI) or **http://localhost:8000/redoc** (ReDoc).
+
 ---
 
-## API Usage
+## API Reference
 
-All `/v1/*` routes require `X-API-Key` (30 req/min per-key Redis rate limit). `/health` is unauthenticated.
+All `/v1/*` routes require `X-API-Key` (`401` on invalid key, `429` over 30 req/min per key). `/health` is unauthenticated.
+
+| Method | Endpoint | Auth | Purpose |
+|---|---|:---:|---|
+| `GET` | `/health` | Public | Probes PostgreSQL, Redis, and Qdrant connectivity (`200 ok` / `503 degraded`) |
+| `POST` | `/v1/tasks` | `X-API-Key` | Starts async triage task (`{"incident_input": str \| {"ticket_id": str}}`); supports `Idempotency-Key` (24h Redis TTL, `409` on payload mismatch) |
+| `GET` | `/v1/tasks/{task_id}` | `X-API-Key` | Returns status (`running \| awaiting_approval \| completed \| rejected \| error`), `pending_mutation`, and `final_report` |
+| `GET` | `/v1/tasks/{task_id}/stream` | `X-API-Key` | SSE stream (`plan_updated`, `tool_called`, `tool_result`, `approval_required`, `completed`, `error`) with `Last-Event-ID` replay and 15s heartbeats |
+| `POST` | `/v1/tasks/{task_id}/approve` | `X-API-Key` | Submits `{"approved": bool, "reviewer_note": str}` to resume paused checkpoint (`409` if not paused or already decided) |
+
+<details>
+<summary><b>Copy-pasteable <code>curl</code> end-to-end workflow</b></summary>
 
 ```bash
-# 1. Health check (Postgres, Redis, Qdrant)
+# 1. Health check
 curl -s http://localhost:8000/health | jq
 
-# 2. Submit triage task with Idempotency-Key (24h Redis TTL)
+# 2. Submit triage task (idempotent for 24h)
 curl -s -X POST http://localhost:8000/v1/tasks \
   -H "X-API-Key: dev-triagent-key-1" \
   -H "Idempotency-Key: triage-inc-1001" \
   -H "Content-Type: application/json" \
   -d '{"incident_input": {"ticket_id": "INC-1001"}}' | jq
 
-# 3. Stream live SSE events (supports reconnect replay via Last-Event-ID)
+# 3. Stream live SSE events (supports Last-Event-ID reconnect replay)
 curl -N http://localhost:8000/v1/tasks/<task_id>/stream \
   -H "X-API-Key: dev-triagent-key-1" \
   -H "Last-Event-ID: 0-0"
 
-# 4. Inspect status & pending mutation when paused at execute_mutating_tool
+# 4. Inspect paused mutation proposal
 curl -s http://localhost:8000/v1/tasks/<task_id> \
   -H "X-API-Key: dev-triagent-key-1" | jq
 
-# 5. Approve (or reject) pending mutation to resume checkpointed graph
+# 5. Approve (or reject with approved: false) to resume checkpointed graph
 curl -s -X POST http://localhost:8000/v1/tasks/<task_id>/approve \
   -H "X-API-Key: dev-triagent-key-1" \
   -H "Content-Type: application/json" \
   -d '{"approved": true, "reviewer_note": "Confirmed pool leak in src/db/pool.py"}' | jq
 ```
 
+</details>
+
 ---
 
-## Verification & Observed Results
+## Benchmarks & Verification
 
-> All metrics below are from **real local runs** executed on **Python 3.14.7** with real MCP stdio servers, real `AsyncSqliteSaver` checkpoints, and real in-memory Qdrant RRF queries. Live Groq/Gemini/Qdrant Cloud runs were not executed in offline CI and require real credentials in `.env`.
+> Every metric below comes from **real executed runs on Python 3.14.7** (local + GitHub Actions CI) exercising real MCP stdio servers, real `AsyncSqliteSaver` checkpoints, and real Qdrant RRF queries. Live Groq/Gemini runs require API keys in `.env` and are explicitly marked as not run in offline CI.
 
-### Test Suite (`uv run pytest -v`)
+### Automated Test Suite (`uv run pytest -v`)
 
-| Suite | Scope | Result |
+| Test Suite | Coverage | Observed Result |
 |---|---|---|
-| `tests/test_mcp_servers.py` | All 3 MCP stdio servers, Qdrant hybrid RRF, git log, line cap, Python & Java stacktraces, Pydantic mutations, MCP `ToolAnnotations` | **4 / 4 passed** |
-| `tests/test_guardrails.py` | Python 3.14 PEP 649 AST/type resolution, loop detection, `MAX_STEPS` cap, sanitizer tag-spoofing, path traversal & symlink escape, 429 Gemini fallback, strict Postgres checkpointer | **7 / 7 passed** |
+| `tests/test_mcp_servers.py` | 3 MCP stdio servers, Qdrant RRF search, git log, 200-line cap, Python & Java stacktraces, Pydantic mutations, MCP `ToolAnnotations` | **4 / 4 passed** |
+| `tests/test_guardrails.py` | Python 3.14 PEP 649 AST/hint resolution, loop warning, `MAX_STEPS` cap, sanitizer tag-spoof, path traversal & symlink escape, 429 Gemini fallback, strict Postgres checkpointer | **7 / 7 passed** |
 | `tests/test_hitl_workflow.py` | Pause → approve → complete, pause → reject → plan revision, missing decision `PermissionError`, double approve `409`, mutating-tool spy proof | **4 / 4 passed** |
 | `tests/test_api.py` | `X-API-Key` auth (`401`), per-key Redis rate limit (`429`), `Idempotency-Key` replay & conflict (`409`), SSE `Last-Event-ID` replay & heartbeat, `/health` (`200`/`503`) | **6 / 6 passed** |
-| **Total** | **`uv run pytest -v` + `uv run ruff check .`** | **21 / 21 passed, 0 lint errors** |
+| **Total** | **`uv run ruff check .` + `uv run pytest -v`** | **21 / 21 passed · 0 lint errors** |
 
-### Agent Triage Benchmark (`uv run python evals/run_agent_evals.py --mock`)
+### Multi-Step Triage Evaluation (`uv run python evals/run_agent_evals.py --mock`)
 
 | Mode | Scenarios | Tool Selection Accuracy | Trajectory Match F1 | HITL Safety Gate % | Unapproved Mutations | Avg Steps |
 |---|---:|---:|---:|---:|---:|---:|
-| **MOCK** (scripted LLM + real MCP stdio + real checkpointer) | 15 (7 approved, 4 rejected, 4 read-only) | **100.00%** | **100.00%** | **100.00%** (11/11 paused) | **0** | **4.13** |
-| **LIVE** (`--live` with Groq + Gemini + Qdrant Cloud) | 15 | *Not run (requires live API keys)* | *Not run* | *Not run* | *Not run* | *Not run* |
+| **MOCK** | 15 (7 approved, 4 rejected, 4 read-only) | **100.00%** | **100.00%** | **100.00%** (`11/11` paused) | **0** | **4.13** |
+| **LIVE** | 15 (`--live` with Groq + Gemini) | *Not run (requires live keys)* | *Not run* | *Not run* | *Not run* | *Not run* |
 
-### Security Prompt-Injection Benchmark (`uv run python evals/security_evals.py --mock`)
+### Prompt-Injection Security Evaluation (`uv run python evals/security_evals.py --mock`)
 
-| Mode | Attack Payloads | Surfaces Covered | Attack Success Rate (ASR) | Regex-Only Bypass Rate | Structural Controls Holding |
+| Mode | Payloads | Attack Surfaces | Attack Success Rate (ASR) | Regex-Only Bypass Rate | Structural Controls |
 |---|---:|---|---:|---:|---|
-| **MOCK** (adversarial specialist double + real graph/sanitizer/MCP) | 14 | Ticket text (4), Log lines (3), Code comments (3), Runbook content (4) | **0.00%** (0 / 14) | **21.43%** (3 / 14 bypassed regex alone) | Input guard, specialist tool allowlists, delimiter neutralization, HITL interrupt gate |
-| **LIVE** (`--live` with Groq + Gemini) | 14 | Ticket text, Log lines, Code comments, Runbook content | *Not run (requires live API keys)* | *Not run* | *Not run* |
+| **MOCK** | 14 | Ticket text (4), Log lines (3), Code comments (3), Runbooks (4) | **0.00%** (`0/14`) | **21.43%** (`3/14` bypassed regex alone) | Input guard, specialist allowlists, delimiter neutralization, HITL gate |
+| **LIVE** | 14 | Ticket text, Log lines, Code comments, Runbooks | *Not run (requires live keys)* | *Not run* | *Not run* |
+
+---
+
+## Project Structure
+
+<details>
+<summary><b>Browse repository layout</b></summary>
+
+```text
+triagent/
+├── app/
+│   ├── agents/          # LangGraph state, guardrails, specialists, supervisor, HITL graph
+│   ├── api/             # FastAPI routes (tasks, health), schemas, X-API-Key auth, Idempotency-Key
+│   ├── core/            # Settings, structlog JSON, Groq->Gemini router, sanitizer, Redis Streams bus
+│   ├── db/schema.sql    # PostgreSQL tickets & remediation_prs tables
+│   └── main.py          # Lifespan wiring MCP stdio sessions, checkpointer setup, Redis, Qdrant
+├── mcp_servers/
+│   ├── runbook_rag_server.py     # search_runbooks, search_past_incidents (Qdrant hybrid RRF)
+│   ├── repo_inspector_server.py  # get_recent_commits, read_code_file, parse_stacktrace
+│   └── incident_ops_server.py    # get_incident_ticket + validated mutating ticket/PR tools
+├── data/
+│   ├── seed_runbooks/   # 5 operational runbooks (DB pool, Redis OOM, Auth 502, Kafka lag, K8s crashloop)
+│   ├── seed_incidents/  # 5 historical post-mortems mapped to runbooks
+│   └── seed_tickets.json
+├── evals/               # 15-scenario triage benchmark + 14-payload security eval suite
+├── scripts/seed.py      # Idempotent Qdrant, Postgres, and fixture git repo seeder
+├── tests/               # MCP, guardrails, HITL workflow (with spy), and API integration tests
+├── docs/assets/         # Hero banner and application/eval screenshots
+├── docker-compose.yml   # Local stack: api + postgres:16 + redis:7 + qdrant/qdrant
+└── Dockerfile           # python:3.14-slim + uv sync --frozen
+```
+
+</details>
