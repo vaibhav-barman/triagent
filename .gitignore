@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Environment & local state
+.env
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# Generated fixture git repositories (built idempotently by scripts/seed.py)
+data/sample_repos/*
+!data/sample_repos/.gitkeep
+
+# OS & editor
+.DS_Store
+.vscode/
+.idea/
+
+# Local specification prompt
+SPEC.md
