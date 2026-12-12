@@ -1,6 +1,6 @@
 # Triagent
 
-**Triagent** is a production-oriented **Autonomous Engineering & Incident Triage** system built on **Python 3.14**, **FastAPI**, **LangGraph**, the official **MCP SDK** (`FastMCP` + `langchain-mcp-adapters`), **Qdrant Cloud** hybrid RRF retrieval (`fastembed`), **PostgreSQL 16**, **Redis 7**, and Groq/Gemini LLM routing.
+**Triagent** is a production-oriented **Autonomous Engineering & Incident Triage** system built on **Python 3.14**, **FastAPI**, **LangGraph**, the official **MCP SDK** (`FastMCP` + `langchain-mcp-adapters`), **Qdrant** hybrid RRF retrieval (`fastembed`, run locally via Docker), **PostgreSQL 16**, **Redis 7**, and Groq/Gemini LLM routing.
 
 It coordinates specialist agents over read-only MCP tools to diagnose production incidents across runbooks, historical post-mortems, stacktraces, and git repositories, while enforcing durable **human-in-the-loop (HITL)** approval checkpoints before any mutating action executes.
 
@@ -33,7 +33,7 @@ flowchart LR
     Diag -->|"get_incident_ticket only"| OpsMCP["incident_ops_server.py"]
     Mut -->|"approved=True only"| OpsMCP
 
-    RagMCP -->|"Dense (bge-small-en-v1.5) + Sparse (BM25 IDF) RRF"| Qdrant["Qdrant Cloud"]
+    RagMCP -->|"Dense (bge-small-en-v1.5) + Sparse (BM25 IDF) RRF"| Qdrant["Qdrant (Docker :6333)"]
     RepoMCP -->|"git log (shell=False) + REPO_ROOT sandbox"| Repos["Fixture Service Repos"]
     OpsMCP --> Postgres
 ```
@@ -70,8 +70,8 @@ Triagent uses **layered defense-in-depth** and is intentionally transparent abou
 
 ### 1. Prerequisites
 - Python 3.14 & [`uv`](https://docs.astral.sh/uv/)
-- Docker & Docker Compose (for local PostgreSQL 16 + Redis 7)
-- Free-tier API keys for Groq, Gemini (fallback), and Qdrant Cloud (for live mode)
+- Docker & Docker Compose (runs PostgreSQL 16, Redis 7, and Qdrant locally)
+- Free-tier API keys for Groq and Gemini (fallback) for live LLM mode
 
 ### 2. Install Dependencies
 ```bash
@@ -82,12 +82,13 @@ uv sync --frozen
 ### 3. Configure Environment
 ```bash
 cp .env.example .env
-# Populate GROQ_API_KEY, GEMINI_API_KEY, QDRANT_URL, QDRANT_API_KEY, API_KEYS
+# Populate GROQ_API_KEY, GEMINI_API_KEY, and API_KEYS
+# QDRANT_URL defaults to http://localhost:6333 (local Docker Qdrant, no API key needed)
 ```
 
 ### 4. Start Infrastructure & Seed Data
 ```bash
-docker compose up -d postgres redis
+docker compose up -d postgres redis qdrant
 uv run python scripts/seed.py --all
 ```
 You can also seed individual targets idempotently:

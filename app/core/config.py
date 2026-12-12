@@ -24,8 +24,8 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     gemini_api_key: str = ""
 
-    # Vector DB (Qdrant Cloud or :memory: in tests)
-    qdrant_url: str = ""
+    # Vector DB (Local Docker Qdrant by default; set QDRANT_API_KEY only if using auth/Cloud)
+    qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str = ""
 
     # Persistence & messaging

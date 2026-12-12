@@ -117,7 +117,11 @@ def seed_qdrant(
         if qdrant_url == ":memory:":
             client = QdrantClient(location=":memory:")
         else:
-            client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key or None)
+            client = QdrantClient(
+                url=qdrant_url,
+                api_key=qdrant_api_key or None,
+                check_compatibility=False,
+            )
 
     dense_embedder = dense_model or TextEmbedding(model_name=DENSE_MODEL_NAME)
     sparse_embedder = sparse_model or SparseTextEmbedding(model_name=SPARSE_MODEL_NAME)

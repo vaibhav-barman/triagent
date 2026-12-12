@@ -29,6 +29,21 @@ services:
       timeout: 3s
       retries: 10
 
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf "GET /readyz HTTP/1.0\r\n\r\n" >&3 && grep -q "200" <&3'
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build:
       context: .
@@ -37,8 +52,10 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://triagent:triagent@postgres:5432/triagent}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://triagent:triagent@postgres:5432/triagent}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      QDRANT_URL: ${DOCKER_QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       CHECKPOINTER: ${CHECKPOINTER:-postgres}
       REPO_ROOT: ${REPO_ROOT:-data/sample_repos}
       MAX_STEPS: ${MAX_STEPS:-10}
@@ -46,8 +63,6 @@ services:
       API_KEYS: ${API_KEYS:-dev-triagent-key-1}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      QDRANT_URL: ${QDRANT_URL:-}
-      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:
@@ -55,7 +70,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      qdrant:
+        condition: service_healthy
 
 volumes:
   postgres_data:
   redis_data:
+  qdrant_data:
