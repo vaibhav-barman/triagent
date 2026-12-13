@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-triagent}
       POSTGRES_DB: ${POSTGRES_DB:-triagent}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./app/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -38,7 +38,9 @@ services:
       - qdrant_data:/qdrant/storage
     healthcheck:
       test:
-        - CMD-SHELL
+        - CMD
+        - bash
+        - -c
         - 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf "GET /readyz HTTP/1.0\r\n\r\n" >&3 && grep -q "200" <&3'
       interval: 5s
       timeout: 3s

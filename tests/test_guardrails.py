@@ -286,6 +286,46 @@ async def test_llm_router_retries_and_falls_back_to_gemini_on_429() -> None:
 
 
 @pytest.mark.asyncio
+async def test_llm_router_falls_back_immediately_on_404_model_not_found() -> None:
+    """Verify HTTP 404 model_not_found fails over without wasting transient retries."""
+
+    class _MissingModelGroq:
+        def __init__(self) -> None:
+            self.attempts = 0
+
+        async def ainvoke(self, messages: list[Any]) -> Any:
+            _ = messages
+            self.attempts += 1
+            req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+            resp = httpx.Response(404, request=req)
+            raise httpx.HTTPStatusError("404 model_not_found", request=req, response=resp)
+
+    class _HealthyGemini:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def ainvoke(self, messages: list[Any]) -> AIMessage:
+            _ = messages
+            self.calls += 1
+            return AIMessage(content="Recovered via Gemini fallback")
+
+    groq_double = _MissingModelGroq()
+    gemini_double = _HealthyGemini()
+    router = LLMRouter(
+        primary_overrides={"input_guard": groq_double},
+        fallback_override=gemini_double,
+        max_attempts=3,
+        retry_min_wait=0.01,
+        retry_max_wait=0.02,
+    )
+
+    result = await router.ainvoke("input_guard", [HumanMessage(content="INC-1001")])
+    assert groq_double.attempts == 1
+    assert gemini_double.calls == 1
+    assert result.content == "Recovered via Gemini fallback"
+
+
+@pytest.mark.asyncio
 async def test_checkpointer_does_not_fallback_silently_on_bad_postgres() -> None:
     """Verify CHECKPOINTER=postgres raises loudly on invalid connection rather than falling back."""
     bad_settings = Settings(

@@ -30,3 +30,7 @@ data/sample_repos/*
 
 # Local specification prompt
 SPEC.md
+
+# Design working files (screenshots, decision mocks)
+.impeccable/review/
+.impeccable/mocks/

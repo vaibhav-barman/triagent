@@ -17,11 +17,12 @@
   <img src="https://img.shields.io/badge/Qdrant-Hybrid%20RRF%20(Docker)-DC244C?style=flat" alt="Qdrant" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
   <img src="https://img.shields.io/badge/Redis-7%20Streams-DC382D?style=flat&logo=redis&logoColor=white" alt="Redis 7" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="MIT License" /></a>
 </p>
 
 <p align="center">
   <a href="#highlights">Highlights</a> •
-  <a href="#screenshots">Screenshots</a> •
+  <a href="#operations-console">Console</a> •
   <a href="#architecture">Architecture</a> •
   <a href="#security-model">Security Model</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -37,22 +38,37 @@
 
 | Capability | Implementation |
 |---|---|
-| **Multi-Agent Orchestration** | LangGraph `StateGraph` supervisor (Groq `llama-3.3-70b-versatile`) routing to read-only `research_specialist` and `diagnostics_specialist` nodes, with `llama-3.1-8b-instant` input guard and automatic `tenacity` fallback to Gemini `gemini-2.5-flash` on HTTP 429, timeout, or connection errors. |
+| **Multi-Agent Orchestration** | LangGraph `StateGraph` supervisor (Groq `llama-3.3-70b-versatile`) routing to read-only `research_specialist` and `diagnostics_specialist` nodes, with `llama-3.1-8b-instant` input guard and automatic `tenacity` fallback to Gemini `gemini-3.5-flash-lite` (or direct Gemini primary via `LLM_PRIMARY_PROVIDER=gemini`). |
 | **3 Standalone MCP Stdio Servers** | Official `mcp` SDK (`FastMCP`) loaded via `langchain-mcp-adapters`: `runbook_rag_server.py`, `repo_inspector_server.py`, and `incident_ops_server.py` with MCP `ToolAnnotations` (`readOnlyHint`, `destructiveHint`). |
 | **Hybrid RRF Retrieval (Local Docker)** | Local Qdrant (`qdrant/qdrant:latest` via Docker Compose) combining dense `BAAI/bge-small-en-v1.5` (384, Cosine) and sparse `Qdrant/bm25` (IDF) vectors via `fastembed` fused with Qdrant RRF (`Fusion.RRF`). |
 | **Durable HITL Approval Gate** | Compiled with `interrupt_before=["execute_mutating_tool"]` and backed by `AsyncPostgresSaver` (`CHECKPOINTER=postgres`, never falls back silently). Resuming without `approved=True` raises `PermissionError`; duplicate approvals return `409 Conflict`. |
 | **Production API & Streaming** | Async FastAPI with `X-API-Key` auth, per-key Redis rate limiting (`30 req/min`), 24h Redis `Idempotency-Key` middleware, per-task Redis run locks, and Redis Streams SSE (`/v1/tasks/{id}/stream`) with `Last-Event-ID` reconnect replay and 15s heartbeats. |
+| **Operations Console** | Dependency-free web console (plain HTML/CSS/JS, self-hosted fonts) that plots the agent's live trajectory node by node from the SSE stream, stops on an amber sign-off panel with the proposed arguments, and renders the final report. Deep links (`/#task=<id>`) rebuild any run from `Last-Event-ID: 0-0`. |
 | **Python 3.14 Native** | Built on `requires-python = ">=3.14"`, PEP 649 lazy annotations (zero `from __future__ import annotations`), `uv`, Ruff (`target-version = "py314"`), and `structlog` JSON telemetry. |
 
 ---
 
-## Screenshots
+## Operations Console
 
-### Durable HITL Triage & Redis Streams SSE Lifecycle
+The console at `http://localhost:8000` is built around the one moment that matters: the graph pausing before a mutation.
+
+- **Trajectory chart:** every SSE event is plotted on a grid whose rows are graph nodes (input guard, supervisor, research, diagnostics, approval, change, report), so you can see the path the agent actually took. Selecting a mark jumps to it in the event log.
+- **Sign-off panel:** when the run pauses at `execute_mutating_tool`, the approval row turns amber and the proposed tool, rationale and arguments appear with **Approve and run** / **Reject**. A rejection note goes back to the supervisor; a second decision gets `409`.
+- **Out of the way until needed:** Idempotency-Key, stream replay from `0-0`, status sync, `Last-Event-ID` and the raw `GET /v1/tasks/{id}` payload live under *Advanced* and *Developer*.
 
 <p align="center">
-  <img src="docs/assets/hitl-workflow.png" alt="Durable HITL Triage and SSE Lifecycle" width="100%" />
+  <img src="docs/assets/console-signoff.png" alt="Triagent console paused for sign-off: trajectory chart with the approval row in amber and the proposed update_incident_ticket arguments" width="100%" />
 </p>
+
+<p align="center">
+  <img src="docs/assets/console-report.png" alt="Completed investigation with the full trajectory plotted and the root-cause report" width="100%" />
+</p>
+
+<sub>Captured from a local preview run (scripted LLM responses, real MCP tools and checkpoints).</sub>
+
+---
+
+## Screenshots
 
 ### Interactive API Documentation (FastAPI Swagger UI & ReDoc)
 
@@ -80,33 +96,26 @@
 ## Architecture
 
 ```mermaid
-flowchart LR
-    Client["Client / Oncall Engineer"] -->|"X-API-Key + Idempotency-Key"| API["FastAPI (/v1/tasks, /stream, /approve)"]
-    API -->|"Redis Streams + Locks + Rate Limit"| Redis["Redis 7"]
-    API -->|"ainvoke / aupdate_state"| Graph["LangGraph StateGraph"]
-    Graph -->|"AsyncPostgresSaver / AsyncSqliteSaver"| Postgres["PostgreSQL 16"]
+flowchart TD
+    START([START]) --> Guard["input_guard<br/>heuristics + 1 LLM call<br/>(prompt-injection check)"]
 
-    subgraph Orchestration["LangGraph Agent Graph"]
-        Guard["input_guard (8B + heuristics)"] --> Sup["supervisor_planner (70B)"]
-        Sup -->|research| Res["research_specialist (read-only)"]
-        Sup -->|diagnose| Diag["diagnostics_specialist (read-only)"]
-        Sup -->|propose_mutation| Mut["execute_mutating_tool (interrupt_before)"]
-        Sup -->|finish| Rep["final_reporter (70B)"]
-        Res --> Check["guardrail_check (MAX_STEPS + loop detection)"]
-        Diag --> Check
-        Mut --> Check
-        Check --> Sup
-        Check -->|step cap reached| Rep
-    end
+    Guard -->|rejected| END([END])
+    Guard -->|safe| Sup["supervisor_planner<br/>1 LLM call:<br/>plans & picks next action"]
 
-    Res -->|"MCP stdio allowlist"| RagMCP["runbook_rag_server.py"]
-    Diag -->|"MCP stdio allowlist"| RepoMCP["repo_inspector_server.py"]
-    Diag -->|"get_incident_ticket only"| OpsMCP["incident_ops_server.py"]
-    Mut -->|"approved=True only"| OpsMCP
+    Sup -->|research| Res["research_specialist<br/>1 LLM call + MCP<br/>Qdrant RRF runbooks"]
+    Sup -->|diagnose| Diag["diagnostics_specialist<br/>1 LLM call + MCP<br/>tickets, git, code, stacktrace"]
+    Sup -->|propose_mutation| HITL["execute_mutating_tool<br/>HITL pause (Postgres)<br/>awaits /approve decision"]
+    Sup -->|finish| Rep["final_reporter<br/>1 LLM call:<br/>root-cause Markdown report"]
 
-    RagMCP -->|"Dense + Sparse RRF"| Qdrant["Qdrant (Docker :6333)"]
-    RepoMCP -->|"git log (shell=False) + REPO_ROOT sandbox"| Repos["Fixture Service Repos"]
-    OpsMCP --> Postgres
+    Res --> Check["guardrail_check<br/>no LLM call:<br/>MAX_STEPS + loop guard"]
+    Diag --> Check
+    HITL -->|approved| Check
+    HITL -->|rejected + note| Check
+
+    Check -->|continue| Sup
+    Check -->|MAX_STEPS hit| Rep
+
+    Rep --> END
 ```
 
 <details>
@@ -114,25 +123,29 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    actor Engineer
+    autonumber
+    actor Engineer as Engineer / Operations Console
     participant API as FastAPI (/v1/tasks)
     participant Redis as Redis 7 (Streams & Locks)
     participant Graph as LangGraph + Postgres Checkpointer
     participant MCP as incident_ops_server (MCP)
 
-    Engineer->>API: POST /v1/tasks (Idempotency-Key, X-API-Key)
+    Engineer->>API: POST /v1/tasks (X-API-Key, Idempotency-Key)
     API-->>Engineer: 202 Accepted { task_id, status: "running" }
     API->>Graph: Background ainvoke(initial_state, thread_id=task_id)
     Graph->>Redis: XADD plan_updated / tool_called / tool_result
     Graph-->>API: Paused at interrupt_before=["execute_mutating_tool"]
-    API->>Redis: XADD approval_required { pending_mutation }
+    API->>Redis: XADD approval_required { pause_id, pending_mutation }
+
     Engineer->>API: GET /v1/tasks/{id}/stream (Last-Event-ID replay)
     API-->>Engineer: SSE approval_required + 15s heartbeats
+
     Engineer->>API: POST /v1/tasks/{id}/approve { approved: true, reviewer_note }
-    API->>Redis: Atomic SET pause decision lock (409 on duplicate)
+    API->>Redis: Atomic SET decision lock (409 Conflict on duplicate)
     API->>Graph: aupdate_state(approval_decision) + background ainvoke(None)
     Graph->>MCP: update_incident_ticket / create_remediation_pr
     Graph->>Redis: XADD completed { final_report }
+    API-->>Engineer: SSE completed { final_report }
 ```
 
 </details>
@@ -178,10 +191,11 @@ cp .env.example .env
 ### 3. Start Local Infrastructure & Seed Data
 ```bash
 # Launch PostgreSQL 16, Redis 7, and Qdrant locally
+# (If port 5432 is already in use locally, set POSTGRES_PORT=5433 and update DATABASE_URL in .env)
 docker compose up -d postgres redis qdrant
 
 # Idempotently seed Qdrant hybrid collections, Postgres tickets, and 5 fixture git repos
-uv run python scripts/seed.py --all
+uv run python scripts/seed.py
 ```
 
 <details>
@@ -195,16 +209,17 @@ uv run python scripts/seed.py --qdrant     # Creates & populates runbooks + past
 
 </details>
 
-### 4. Run the API
+### 4. Run the Application & Operations Console
 ```bash
 # Local development with hot reload
 uv run uvicorn app.main:app --reload --port 8000
 
-# Or run the entire stack (API + Postgres + Redis + Qdrant) in Docker
+# Or run the entire stack (API + UI + Postgres + Redis + Qdrant) in Docker
 docker compose up --build
 ```
 
-Open interactive docs at **http://localhost:8000/docs** (Swagger UI) or **http://localhost:8000/redoc** (ReDoc).
+- **Operations Console UI:** **http://localhost:8000** (live trajectory chart, seeded scenarios, sign-off panel with Approve/Reject)
+- **Interactive API Docs:** **http://localhost:8000/docs** (Swagger UI) or **http://localhost:8000/redoc** (ReDoc)
 
 ---
 
@@ -214,6 +229,7 @@ All `/v1/*` routes require `X-API-Key` (`401` on invalid key, `429` over 30 req/
 
 | Method | Endpoint | Auth | Purpose |
 |---|---|:---:|---|
+| `GET` | `/` (or `/ui`) | Public | Operations Console web UI: live trajectory chart, sign-off panel, report (`/#task=<id>` deep links) |
 | `GET` | `/health` | Public | Probes PostgreSQL, Redis, and Qdrant connectivity (`200 ok` / `503 degraded`) |
 | `POST` | `/v1/tasks` | `X-API-Key` | Starts async triage task (`{"incident_input": str \| {"ticket_id": str}}`); supports `Idempotency-Key` (24h Redis TTL, `409` on payload mismatch) |
 | `GET` | `/v1/tasks/{task_id}` | `X-API-Key` | Returns status (`running \| awaiting_approval \| completed \| rejected \| error`), `pending_mutation`, and `final_report` |
@@ -263,10 +279,10 @@ curl -s -X POST http://localhost:8000/v1/tasks/<task_id>/approve \
 | Test Suite | Coverage | Observed Result |
 |---|---|---|
 | `tests/test_mcp_servers.py` | 3 MCP stdio servers, Qdrant RRF search, git log, 200-line cap, Python & Java stacktraces, Pydantic mutations, MCP `ToolAnnotations` | **4 / 4 passed** |
-| `tests/test_guardrails.py` | Python 3.14 PEP 649 AST/hint resolution, loop warning, `MAX_STEPS` cap, sanitizer tag-spoof, path traversal & symlink escape, 429 Gemini fallback, strict Postgres checkpointer | **7 / 7 passed** |
+| `tests/test_guardrails.py` | Python 3.14 PEP 649 AST/hint resolution, loop warning, `MAX_STEPS` cap, sanitizer tag-spoof, path traversal & symlink escape, 429 Gemini fallback, immediate fallback on 404 model-not-found, strict Postgres checkpointer | **8 / 8 passed** |
 | `tests/test_hitl_workflow.py` | Pause → approve → complete, pause → reject → plan revision, missing decision `PermissionError`, double approve `409`, mutating-tool spy proof | **4 / 4 passed** |
-| `tests/test_api.py` | `X-API-Key` auth (`401`), per-key Redis rate limit (`429`), `Idempotency-Key` replay & conflict (`409`), SSE `Last-Event-ID` replay & heartbeat, `/health` (`200`/`503`) | **6 / 6 passed** |
-| **Total** | **`uv run ruff check .` + `uv run pytest -v`** | **21 / 21 passed · 0 lint errors** |
+| `tests/test_api.py` | `X-API-Key` auth (`401`), per-key Redis rate limit (`429`), `Idempotency-Key` replay & conflict (`409`), SSE `Last-Event-ID` replay & heartbeat, `/health` (`200`/`503`), UI routes, asset allowlist & no third-party CDN assets | **7 / 7 passed** |
+| **Total** | **`uv run ruff check .` + `uv run pytest -v`** | **23 / 23 passed · 0 lint errors** |
 
 ### Multi-Step Triage Evaluation (`uv run python evals/run_agent_evals.py --mock`)
 
@@ -293,9 +309,10 @@ curl -s -X POST http://localhost:8000/v1/tasks/<task_id>/approve \
 triagent/
 ├── app/
 │   ├── agents/          # LangGraph state, guardrails, specialists, supervisor, HITL graph
-│   ├── api/             # FastAPI routes (tasks, health), schemas, X-API-Key auth, Idempotency-Key
+│   ├── api/             # FastAPI routes (tasks, health, ui), schemas, X-API-Key auth, Idempotency-Key
 │   ├── core/            # Settings, structlog JSON, Groq->Gemini router, sanitizer, Redis Streams bus
 │   ├── db/schema.sql    # PostgreSQL tickets & remediation_prs tables
+│   ├── ui/              # Operations Console (index.html, styles.css, app.js, self-hosted fonts)
 │   └── main.py          # Lifespan wiring MCP stdio sessions, checkpointer setup, Redis, Qdrant
 ├── mcp_servers/
 │   ├── runbook_rag_server.py     # search_runbooks, search_past_incidents (Qdrant hybrid RRF)
@@ -310,7 +327,15 @@ triagent/
 ├── tests/               # MCP, guardrails, HITL workflow (with spy), and API integration tests
 ├── docs/assets/         # Hero banner and application/eval screenshots
 ├── docker-compose.yml   # Local stack: api + postgres:16 + redis:7 + qdrant/qdrant
-└── Dockerfile           # python:3.14-slim + uv sync --frozen
+├── Dockerfile           # python:3.14-slim + uv sync --frozen
+├── PRODUCT.md / DESIGN.md  # Console product brief and design system
+└── LICENSE              # MIT
 ```
 
 </details>
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

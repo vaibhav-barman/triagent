@@ -257,3 +257,41 @@ async def test_sse_heartbeat_emitted_while_waiting(tmp_path: Path) -> None:
         assert resp.status_code == 200
         assert ": heartbeat" in resp.text
         assert "event: completed" in resp.text
+
+
+@pytest.mark.asyncio
+async def test_ui_console_routes_and_asset_allowlist(tmp_path: Path) -> None:
+    """Verify the Operations Console HTML, allowlisted assets, and presets endpoints."""
+    app, _ = _build_test_app(tmp_path)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            root = await client.get("/")
+            assert root.status_code == 200
+            assert "text/html" in root.headers["content-type"]
+            assert "Triagent" in root.text
+
+            css = await client.get("/ui/assets/styles.css")
+            assert css.status_code == 200
+            assert "text/css" in css.headers["content-type"]
+
+            js = await client.get("/ui/assets/app.js")
+            assert js.status_code == 200
+
+            blocked = await client.get("/ui/assets/../.env")
+            assert blocked.status_code == 404
+
+            font = await client.get("/ui/assets/public-sans-latin.woff2")
+            assert font.status_code == 200
+            assert font.headers["content-type"] == "font/woff2"
+
+            # Console is self-contained: no third-party CDN assets (fonts, scripts, styles).
+            assert "fonts.googleapis.com" not in root.text
+            assert "fonts.gstatic.com" not in root.text
+            assert "https://" not in css.text
+
+            presets = await client.get("/ui/presets")
+            assert presets.status_code == 200
+            payload = presets.json()
+            assert len(payload["presets"]) >= 2
+            for preset in payload["presets"]:
+                assert {"id", "mode", "severity", "service", "title"} <= preset.keys()
