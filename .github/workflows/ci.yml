@@ -27,6 +27,9 @@ jobs:
       - name: Lint with Ruff
         run: uv run ruff check .
 
+      - name: Check console JavaScript syntax
+        run: node --check app/ui/app.js
+
       - name: Run unit and integration tests
         run: uv run pytest -v
 

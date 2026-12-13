@@ -7,6 +7,7 @@ name = "triagent"
 version = "0.1.0"
 description = "Autonomous Engineering & Incident Triage system with LangGraph, MCP, hybrid Qdrant RRF RAG, and durable HITL approvals"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.14"
 dependencies = [
     "aiosqlite>=0.20.0",
