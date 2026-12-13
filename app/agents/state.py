@@ -27,7 +27,14 @@ class MutationProposal(BaseModel):
     """Pydantic-validated proposal for a mutating MCP tool (never bound directly to any LLM)."""
 
     tool_name: Literal["update_incident_ticket", "create_remediation_pr"]
-    arguments: dict[str, Any]
+    arguments: dict[str, Any] = Field(
+        description=(
+            "For update_incident_ticket: {ticket_id, status (open|investigating|mitigated|resolved)"
+            ", root_cause_summary}. "
+            "For create_remediation_pr: {service, branch_name (lowercase slug like fix/my-fix), "
+            "patch_description}."
+        )
+    )
     rationale: str = Field(..., min_length=5, max_length=2000)
 
     @model_validator(mode="after")

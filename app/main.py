@@ -20,6 +20,7 @@ from app.agents.specialists import ToolRegistry
 from app.api.idempotency import IdempotencyMiddleware
 from app.api.routes.health import router as health_router
 from app.api.routes.tasks import router as tasks_router
+from app.api.routes.ui import router as ui_router
 from app.api.schemas import ComponentHealth
 from app.core.config import Settings, configure_logging, get_settings
 from app.core.events import TaskEventBus, TaskRunLock, TaskStateStore
@@ -184,9 +185,10 @@ def create_app(
     application.add_middleware(RequestContextMiddleware)
     application.include_router(health_router)
     application.include_router(tasks_router)
+    application.include_router(ui_router)
 
-    @application.get("/", include_in_schema=False)
-    async def root(request: Request) -> dict[str, str]:
+    @application.get("/api/status", include_in_schema=False)
+    async def api_status(request: Request) -> dict[str, str]:
         _ = request
         return {"service": "triagent", "status": "running"}
 
