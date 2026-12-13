@@ -570,6 +570,8 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
 .chart-svg .mark-hit { fill: transparent; cursor: pointer; }
 .chart-svg .mark-group:hover .mark { filter: brightness(1.25); }
 
+.fallback-note { margin-top: var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--ink-wash); font-size: var(--fs-sm); color: var(--text-2); }
+.fallback-note[hidden] { display: none; }
 .chart-caption { margin-top: var(--s3); font-size: var(--fs-xs); color: var(--text-3); }
 
 /* ---------- Sign-off ---------- */

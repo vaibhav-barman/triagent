@@ -15,7 +15,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.agents.graph import build_graph, create_checkpointer
 from app.agents.guardrails import make_guardrail_check_node
-from app.agents.specialists import ToolRegistry
+from app.agents.specialists import ToolRegistry, make_research_specialist_node
 from app.agents.state import (
     InputGuardVerdict,
     MutationProposal,
@@ -335,3 +335,173 @@ async def test_checkpointer_does_not_fallback_silently_on_bad_postgres() -> None
     with pytest.raises((psycopg.OperationalError, OSError)):
         async with create_checkpointer(bad_settings):
             pass
+
+
+class _ServerError(Exception):
+    """Shaped like google.genai's 503: the status is on `.code`, not `.status_code`."""
+
+    code = 503
+
+    def __init__(self) -> None:
+        super().__init__("503 UNAVAILABLE. This model is currently experiencing high demand.")
+
+
+class _StaticLLM:
+    def __init__(self, result: Any) -> None:
+        self.result = result
+        self.calls = 0
+
+    async def ainvoke(self, messages: list[Any]) -> Any:
+        _ = messages
+        self.calls += 1
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+@pytest.mark.asyncio
+async def test_llm_router_falls_back_to_groq_when_gemini_primary_is_unavailable() -> None:
+    """With Gemini as primary, a 503 must switch to Groq and report the switch."""
+    settings = Settings(llm_primary_provider="gemini", groq_api_key="x", gemini_api_key="y")
+    wrapped = RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand.")
+    wrapped.__cause__ = _ServerError()  # LangChain re-raises the SDK error like this
+    gemini = _StaticLLM(wrapped)
+    groq = _StaticLLM(AIMessage(content="Recovered via Groq"))
+    router = LLMRouter(settings, fallback_override=gemini)
+    router._primary_cache[settings.groq_primary_model] = groq
+    seen: list[dict[str, Any]] = []
+
+    async def record(task_id: str, notice: dict[str, Any]) -> None:
+        seen.append({"task_id": task_id, **notice})
+
+    router.on_fallback = record
+
+    result = await router.ainvoke(
+        "supervisor", [HumanMessage(content="plan")], task_id="t1", node="supervisor_planner"
+    )
+
+    assert result.content == "Recovered via Groq"
+    assert (gemini.calls, groq.calls) == (1, 1)
+    assert seen == [
+        {
+            "task_id": "t1",
+            "node": "supervisor_planner",
+            "failed_provider": "gemini",
+            "failed_model": settings.gemini_fallback_model,
+            "next_provider": "groq",
+            "next_model": settings.groq_primary_model,
+            "reason": "overloaded",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_llm_router_raises_when_every_model_fails() -> None:
+    """The last provider's error surfaces once the chain is exhausted."""
+    settings = Settings(llm_primary_provider="gemini", groq_api_key="x", gemini_api_key="y")
+    router = LLMRouter(settings, fallback_override=_StaticLLM(_ServerError()), max_attempts=1)
+    for name in (settings.groq_primary_model, settings.groq_fast_model):
+        router._primary_cache[name] = _StaticLLM(_ServerError())
+
+    with pytest.raises(_ServerError):
+        await router.ainvoke("supervisor", [HumanMessage(content="plan")])
+
+
+@pytest.mark.asyncio
+async def test_llm_router_retries_an_invented_tool_name_on_the_same_model() -> None:
+    """Groq rejects a hallucinated tool name with a 400; one resample usually fixes it."""
+
+    class _InventsOnce:
+        calls = 0
+
+        async def ainvoke(self, messages: list[Any]) -> AIMessage:
+            _ = messages
+            self.calls += 1
+            if self.calls == 1:
+                raise ValueError("Error code: 400 - Tool call validation failed: 'read_file'")
+            return AIMessage(content="ok")
+
+    model = _InventsOnce()
+    router = LLMRouter(
+        primary_overrides={"diagnostics": model}, retry_min_wait=0.01, retry_max_wait=0.02
+    )
+    result = await router.ainvoke("diagnostics", [HumanMessage(content="inspect")])
+    assert (result.content, model.calls) == ("ok", 2)
+
+
+@pytest.mark.asyncio
+async def test_llm_router_waits_out_a_rate_limit_on_the_last_model(monkeypatch) -> None:
+    """With nowhere left to switch, honour the provider's 'try again in' hint."""
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr("app.core.llm_router.asyncio.sleep", fake_sleep)
+
+    class _LimitedThrice:
+        calls = 0
+
+        async def ainvoke(self, messages: list[Any]) -> AIMessage:
+            _ = messages
+            self.calls += 1
+            if self.calls <= 3:
+                raise ValueError("Error code: 429 - Rate limit reached. Please try again in 4.5s.")
+            return AIMessage(content="ok")
+
+    settings = Settings(llm_primary_provider="groq", gemini_api_key="")
+    router = LLMRouter(settings, primary_overrides={"supervisor": _LimitedThrice()})
+    result = await router.ainvoke("supervisor", [HumanMessage(content="plan")])
+
+    assert result.content == "ok"
+    assert slept == [4.5, 4.5, 4.5]
+
+
+@pytest.mark.asyncio
+async def test_llm_router_moves_to_another_groq_model_when_one_is_rate_limited() -> None:
+    """Groq limits are per model, so the second model can still answer."""
+    settings = Settings(llm_primary_provider="groq", groq_api_key="x", gemini_api_key="")
+    router = LLMRouter(settings, retry_min_wait=0.01, retry_max_wait=0.02)
+    limited = _StaticLLM(ValueError("Error code: 429 - Rate limit reached"))
+    other = _StaticLLM(AIMessage(content="ok"))
+    router._primary_cache[settings.groq_primary_model] = limited
+    router._primary_cache[settings.groq_fast_model] = other
+
+    result = await router.ainvoke("supervisor", [HumanMessage(content="plan")])
+
+    assert (result.content, limited.calls, other.calls) == ("ok", 3, 1)
+
+
+@pytest.mark.asyncio
+async def test_specialist_survives_a_model_that_keeps_inventing_tool_names() -> None:
+    """One corrective message, then give up on the step instead of failing the task."""
+
+    @tool
+    def search_runbooks(query: str) -> list[dict[str, Any]]:
+        """Dummy runbook lookup."""
+        return []
+
+    class _AlwaysInvents:
+        prompts: list[list[Any]] = []
+
+        def bind_tools(self, tools: list[Any]) -> Any:
+            return self
+
+        async def ainvoke(self, messages: list[Any]) -> AIMessage:
+            self.prompts.append(messages)
+            raise ValueError("Error code: 400 - Tool call validation failed: 'get_code_file'")
+
+    model = _AlwaysInvents()
+    router = LLMRouter(
+        primary_overrides={"research": model},
+        fallback_override=model,
+        retry_min_wait=0.01,
+        retry_max_wait=0.02,
+    )
+    node = make_research_specialist_node(ToolRegistry.from_tools([search_runbooks]), router)
+
+    update = await node(initial_state("task-invent", "Investigate orders-api"))
+
+    assert update["evidence"] == []
+    assert "no evidence" in update["messages"][-1].content
+    assert "search_runbooks" in model.prompts[-1][-1].content

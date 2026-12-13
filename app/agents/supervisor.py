@@ -1,4 +1,4 @@
-"""Supervisor planner (70B structured output) and final root-cause reporter nodes."""
+"""Supervisor planner (structured output) and final root-cause reporter nodes."""
 
 import json
 import time
@@ -50,7 +50,7 @@ def make_supervisor_planner_node(
     llm_router: LLMRouter,
     event_bus: TaskEventBus | None = None,
 ) -> Callable[[TriagentState], Awaitable[dict[str, Any]]]:
-    """Build supervisor_planner (70B structured output, zero tools bound)."""
+    """Build supervisor_planner (structured output, zero tools bound)."""
 
     async def supervisor_planner(state: TriagentState) -> dict[str, Any]:
         started = time.perf_counter()
@@ -141,7 +141,7 @@ def make_final_reporter_node(
     llm_router: LLMRouter,
     event_bus: TaskEventBus | None = None,
 ) -> Callable[[TriagentState], Awaitable[dict[str, Any]]]:
-    """Build final_reporter (70B) synthesizing evidence, actions taken/rejected, and step cap."""
+    """Build final_reporter, synthesizing evidence, actions taken/rejected, and step cap."""
 
     async def final_reporter(state: TriagentState) -> dict[str, Any]:
         started = time.perf_counter()

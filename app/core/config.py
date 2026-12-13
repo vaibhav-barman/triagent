@@ -24,8 +24,8 @@ class Settings(BaseSettings):
     llm_primary_provider: Literal["groq", "gemini"] = "groq"
     groq_api_key: str = ""
     gemini_api_key: str = ""
-    groq_primary_model: str = "llama-3.3-70b-versatile"
-    groq_fast_model: str = "llama-3.1-8b-instant"
+    groq_primary_model: str = "openai/gpt-oss-120b"
+    groq_fast_model: str = "openai/gpt-oss-20b"
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
 
     # Vector DB (Local Docker Qdrant by default; set QDRANT_API_KEY only if using auth/Cloud)

@@ -1,4 +1,4 @@
-"""Guardrail nodes: 8B input prompt-injection guard, step cap, and loop detection."""
+"""Guardrail nodes: small-model input prompt-injection guard, step cap, and loop detection."""
 
 import time
 from collections.abc import Awaitable, Callable
@@ -27,7 +27,7 @@ def make_input_guard_node(
     llm_router: LLMRouter,
     event_bus: TaskEventBus | None = None,
 ) -> Callable[[TriagentState], Awaitable[dict[str, Any]]]:
-    """Build the input_guard node backed by heuristic checks and the 8B LLM classifier."""
+    """Build the input_guard node backed by heuristic checks and the small-model LLM classifier."""
 
     async def input_guard(state: TriagentState) -> dict[str, Any]:
         started = time.perf_counter()

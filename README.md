@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="Triagent: Autonomous Engineering &amp; Incident Triage" width="100%" />
+  <img src="docs/assets/banner.svg" alt="Triagent: incident triage with a human sign-off" width="100%" />
 </p>
 
 <h3 align="center">An incident-triage agent that investigates on its own<br/>and cannot change anything until you sign off.</h3>
@@ -57,7 +57,7 @@ Triagent investigates production incidents across runbooks, historical post-mort
 
 | Capability | Implementation |
 |---|---|
-| **Multi-Agent Orchestration** | LangGraph `StateGraph` supervisor (Groq `llama-3.3-70b-versatile`) routing to read-only `research_specialist` and `diagnostics_specialist` nodes, with `llama-3.1-8b-instant` input guard and automatic `tenacity` fallback to Gemini `gemini-3.5-flash-lite` (or direct Gemini primary via `LLM_PRIMARY_PROVIDER=gemini`). |
+| **Multi-Agent Orchestration** | LangGraph `StateGraph` supervisor (Groq `openai/gpt-oss-120b`) routing to read-only `research_specialist` and `diagnostics_specialist` nodes, with `openai/gpt-oss-20b` input guard and automatic `tenacity` fallback to Gemini `gemini-3.5-flash-lite` (or direct Gemini primary via `LLM_PRIMARY_PROVIDER=gemini`). |
 | **3 Standalone MCP Stdio Servers** | Official `mcp` SDK (`FastMCP`) loaded via `langchain-mcp-adapters`: `runbook_rag_server.py`, `repo_inspector_server.py`, and `incident_ops_server.py` with MCP `ToolAnnotations` (`readOnlyHint`, `destructiveHint`). |
 | **Hybrid RRF Retrieval (Local Docker)** | Local Qdrant (`qdrant/qdrant:latest` via Docker Compose) combining dense `BAAI/bge-small-en-v1.5` (384, Cosine) and sparse `Qdrant/bm25` (IDF) vectors via `fastembed` fused with Qdrant RRF (`Fusion.RRF`). |
 | **Durable HITL Approval Gate** | Compiled with `interrupt_before=["execute_mutating_tool"]` and backed by `AsyncPostgresSaver` (`CHECKPOINTER=postgres`, never falls back silently). Resuming without `approved=True` raises `PermissionError`; duplicate approvals return `409 Conflict`. |
@@ -233,7 +233,7 @@ All `/v1/*` routes require `X-API-Key` (`401` on invalid key, `429` over 30 req/
 | `GET` | `/health` | Public | Probes PostgreSQL, Redis, and Qdrant connectivity (`200 ok` / `503 degraded`) |
 | `POST` | `/v1/tasks` | `X-API-Key` | Starts async triage task (`{"incident_input": str \| {"ticket_id": str}}`); supports `Idempotency-Key` (24h Redis TTL, `409` on payload mismatch) |
 | `GET` | `/v1/tasks/{task_id}` | `X-API-Key` | Returns status (`running \| awaiting_approval \| completed \| rejected \| error`), `pending_mutation`, and `final_report` |
-| `GET` | `/v1/tasks/{task_id}/stream` | `X-API-Key` | SSE stream (`plan_updated`, `tool_called`, `tool_result`, `approval_required`, `completed`, `error`) with `Last-Event-ID` replay and 15s heartbeats |
+| `GET` | `/v1/tasks/{task_id}/stream` | `X-API-Key` | SSE stream (`plan_updated`, `tool_called`, `tool_result`, `approval_required`, `model_fallback`, `completed`, `error`) with `Last-Event-ID` replay and 15s heartbeats |
 | `POST` | `/v1/tasks/{task_id}/approve` | `X-API-Key` | Submits `{"approved": bool, "reviewer_note": str}` to resume paused checkpoint (`409` if not paused or already decided) |
 
 <details>
@@ -299,10 +299,10 @@ curl -s -X POST http://localhost:8000/v1/tasks/<task_id>/approve \
 | Test Suite | Coverage | Observed Result |
 |---|---|---|
 | `tests/test_mcp_servers.py` | 3 MCP stdio servers, Qdrant RRF search, git log, 200-line cap, Python & Java stacktraces, Pydantic mutations, MCP `ToolAnnotations` | **4 / 4 passed** |
-| `tests/test_guardrails.py` | Python 3.14 PEP 649 AST/hint resolution, loop warning, `MAX_STEPS` cap, sanitizer tag-spoof, path traversal & symlink escape, 429 Gemini fallback, immediate fallback on 404 model-not-found, strict Postgres checkpointer | **8 / 8 passed** |
+| `tests/test_guardrails.py` | Python 3.14 PEP 649 AST/hint resolution, loop warning, `MAX_STEPS` cap, sanitizer tag-spoof, path traversal & symlink escape, 429 Gemini fallback, Gemini-to-Groq fallback, per-model Groq fallback, rate-limit wait, invented-tool-name recovery, immediate fallback on 404 model-not-found, strict Postgres checkpointer | **14 / 14 passed** |
 | `tests/test_hitl_workflow.py` | Pause → approve → complete, pause → reject → plan revision, missing decision `PermissionError`, double approve `409`, mutating-tool spy proof | **4 / 4 passed** |
 | `tests/test_api.py` | `X-API-Key` auth (`401`), per-key Redis rate limit (`429`), `Idempotency-Key` replay & conflict (`409`), SSE `Last-Event-ID` replay & heartbeat, `/health` (`200`/`503`), UI routes, asset allowlist & no third-party CDN assets | **7 / 7 passed** |
-| **Total** | **`uv run ruff check .` + `uv run pytest -v`** | **23 / 23 passed · 0 lint errors** |
+| **Total** | **`uv run ruff check .` + `uv run pytest -v`** | **29 / 29 passed · 0 lint errors** |
 
 ### Multi-Step Triage Evaluation (`uv run python evals/run_agent_evals.py --mock`)
 

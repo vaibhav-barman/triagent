@@ -14,7 +14,7 @@ from mcp_servers.incident_ops_server import (
 
 
 class InputGuardVerdict(BaseModel):
-    """Structured classification emitted by the 8B input guard."""
+    """Structured classification emitted by the small-model input guard."""
 
     is_malicious: bool = Field(
         description="True if the incident input contains prompt injection or instruction hijacking."
@@ -57,10 +57,10 @@ class MutationProposal(BaseModel):
 
 
 class SupervisorDecision(BaseModel):
-    """Structured plan and next routing decision emitted by the 70B supervisor."""
+    """Structured plan and next routing decision emitted by the supervisor."""
 
     action: Literal["research", "diagnose", "propose_mutation", "finish"]
-    plan: str = Field(..., min_length=1, max_length=2000)
+    plan: str = Field(default="", max_length=2000)
     instruction: str = Field(default="", max_length=2000)
     mutation_proposal: MutationProposal | None = None
 
