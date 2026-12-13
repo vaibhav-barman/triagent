@@ -139,6 +139,9 @@ def create_app(
             task_lock = TaskRunLock(redis)
             task_store = TaskStateStore(redis)
             router = llm_router or LLMRouter(settings=cfg)
+            router.on_fallback = lambda task_id, notice: event_bus.publish(
+                task_id, "model_fallback", notice
+            )
 
             graph = build_graph(
                 registry=registry,

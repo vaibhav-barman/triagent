@@ -11,7 +11,7 @@ from langchain_core.tools import BaseTool
 
 from app.agents.state import TriagentState
 from app.core.events import TaskEventBus
-from app.core.llm_router import LLMRole, LLMRouter
+from app.core.llm_router import LLMRole, LLMRouter, is_invalid_tool_call
 from app.core.security import compute_args_hash, sanitize_tool_output
 
 logger = structlog.get_logger(__name__)
@@ -111,18 +111,35 @@ def _make_specialist_node(
                 content=(
                     f"Incident input:\n{state['incident_input']}\n\n"
                     f"Supervisor directive: {instruction}\n"
-                    "Select the minimal read-only tool call(s) needed to gather concrete evidence."
+                    "Select the minimal read-only tool call(s) to gather concrete evidence.\n"
+                    f"Your only tools are: {', '.join(sorted(tools_by_name))}. "
+                    "Never call any other tool name."
                 )
             ),
         ]
 
-        ai_msg: AIMessage = await llm_router.ainvoke(
-            role,
-            prompt_messages,
-            tools=safe_tools,
-            task_id=task_id,
-            node=node_name,
-        )
+        async def ask(messages: list[BaseMessage]) -> AIMessage | None:
+            try:
+                return await llm_router.ainvoke(
+                    role, messages, tools=safe_tools, task_id=task_id, node=node_name
+                )
+            except Exception as exc:
+                if not is_invalid_tool_call(exc):
+                    raise
+                logger.warning("specialist_invented_tool", task_id=task_id, node=node_name)
+                return None
+
+        ai_msg = await ask(prompt_messages)
+        if ai_msg is None:
+            correction = HumanMessage(
+                content=(
+                    "That tool does not exist. Call only one of: "
+                    f"{', '.join(sorted(tools_by_name))}."
+                )
+            )
+            ai_msg = await ask([*prompt_messages, correction]) or AIMessage(
+                content=f"{node_name} produced no valid tool call; no evidence gathered."
+            )
 
         new_messages: list[BaseMessage] = [ai_msg]
         new_evidence: list[dict[str, Any]] = []

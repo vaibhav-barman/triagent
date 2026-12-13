@@ -93,6 +93,7 @@
 
     chartPlot: $("chart-plot"),
     chartCaption: $("chart-caption"),
+    fallbackNote: $("fallback-note"),
     chartRows: document.querySelectorAll(".chart-rows li"),
 
     hitlPanel: $("hitl-panel"),
@@ -429,6 +430,9 @@
 
   function plotEvent(eventType, payload, logIndex) {
     const p = payload || {};
+
+    // A model switch is not a graph step, and says nothing about whether the guard passed.
+    if (eventType === "model_fallback") return;
 
     // The input guard runs first: the first event either blocks it, fails the run, or proves it passed.
     if (!state.marks.some((m) => m.row === "guard")) {
@@ -914,8 +918,15 @@
   /* Event log                                                           */
   /* ------------------------------------------------------------------ */
 
+  function describeFallback(p) {
+    const name = (provider, model) => `${provider === "gemini" ? "Gemini" : "Groq"} ${model}`;
+    return `${name(p.failed_provider, p.failed_model)} failed (${p.reason}). Switched to ${name(p.next_provider, p.next_model)}.`;
+  }
+
   function describeEvent(eventType, payload) {
     switch (eventType) {
+      case "model_fallback":
+        return { kind: "Model", title: "Switched model", node: payload.node, body: describeFallback(payload) };
       case "plan_updated": {
         if (payload.step_cap_hit) {
           return { kind: "Plan", title: "Step cap reached, moving to the report", body: payload.note || "" };
@@ -982,6 +993,10 @@
     dom.timelineEmpty.hidden = true;
 
     const info = describeEvent(eventType, payload || {});
+    if (eventType === "model_fallback") {
+      dom.fallbackNote.textContent = info.body;
+      dom.fallbackNote.hidden = false;
+    }
     const li = el("li", "log-item");
     li.id = `log-${index}`;
     li.dataset.type = eventType;
@@ -1038,6 +1053,7 @@
     dom.eventCount.textContent = "0 events";
     dom.lastEventIdLabel.textContent = lastIdLabel;
     dom.timelineEmpty.hidden = false;
+    dom.fallbackNote.hidden = true;
     resetChart();
   }
 

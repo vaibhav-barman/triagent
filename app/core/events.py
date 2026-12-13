@@ -18,6 +18,7 @@ EventType = Literal[
     "tool_called",
     "tool_result",
     "approval_required",
+    "model_fallback",
     "completed",
     "error",
 ]
