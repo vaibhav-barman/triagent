@@ -37,7 +37,7 @@ Safety comes from structure, not prompts: mutating tools are never bound to an L
 
 ## Brand Commitments
 
-- Name: **Triagent**. An existing README hero banner lives at `docs/assets/banner.png`.
+- Name: **Triagent**. An existing README hero banner lives at `docs/assets/banner.svg`.
 - Voice: precise, engineering-literal, honest about limits (e.g. the regex sanitizer is documented as best-effort).
 
 ## Evidence on Hand

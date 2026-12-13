@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="Triagent"><g transform="translate(0 0) scale(1)">
+<rect width="96" height="96" rx="20" fill="#1a1d20" stroke="#3a3f45" stroke-width="1.5"/>
+<path d="M22 26 L40 44 L58 62" fill="none" stroke="#86a9d6" stroke-width="4" stroke-linecap="round"/>
+<circle cx="22" cy="26" r="7" fill="#86a9d6"/><circle cx="40" cy="44" r="7" fill="#86a9d6"/>
+<circle cx="68" cy="72" r="13" fill="#1a1d20" stroke="#e3a43f" stroke-width="4"/><circle cx="68" cy="72" r="5" fill="#e3a43f"/>
+</g></svg>
