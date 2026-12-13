@@ -1,40 +1,59 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="Triagent — Autonomous Engineering & Incident Triage" width="100%" />
+  <img src="docs/assets/banner.png" alt="Triagent: Autonomous Engineering &amp; Incident Triage" width="100%" />
 </p>
 
-<h3 align="center">
-  Autonomous Engineering &amp; Incident Triage with LangGraph, MCP, Hybrid Qdrant RRF RAG, and Durable HITL Approvals
-</h3>
+<h3 align="center">An incident-triage agent that investigates on its own<br/>and cannot change anything until you sign off.</h3>
 
 <p align="center">
-  <a href="https://github.com/vaibhav-barman/triagent/actions/workflows/ci.yml">
-    <img src="https://github.com/vaibhav-barman/triagent/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
-  </a>
-  <img src="https://img.shields.io/badge/Python-3.14%20(PEP%20649)-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.14" />
-  <img src="https://img.shields.io/badge/FastAPI-Async%20%2B%20SSE-009688?style=flat&logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/LangGraph-StateGraph%20%2B%20HITL-1C3C3C?style=flat" alt="LangGraph" />
-  <img src="https://img.shields.io/badge/MCP-3%20Stdio%20Servers-111827?style=flat" alt="MCP" />
-  <img src="https://img.shields.io/badge/Qdrant-Hybrid%20RRF%20(Docker)-DC244C?style=flat" alt="Qdrant" />
-  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
-  <img src="https://img.shields.io/badge/Redis-7%20Streams-DC382D?style=flat&logo=redis&logoColor=white" alt="Redis 7" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="MIT License" /></a>
+  <a href="https://github.com/vaibhav-barman/triagent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/vaibhav-barman/triagent/ci.yml?branch=main&style=flat-square&label=CI&labelColor=131517" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-86a9d6?style=flat-square&labelColor=131517" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/mutations-human--approved-e3a43f?style=flat-square&labelColor=131517" alt="Mutations are human-approved" />
 </p>
 
 <p align="center">
-  <a href="#highlights">Highlights</a> •
-  <a href="#operations-console">Console</a> •
-  <a href="#architecture">Architecture</a> •
-  <a href="#security-model">Security Model</a> •
-  <a href="#quick-start">Quick Start</a> •
-  <a href="#api-reference">API Reference</a> •
+  <img src="https://img.shields.io/badge/Python-3.14-212428?style=flat-square&labelColor=131517&logo=python&logoColor=e8e5de" alt="Python 3.14" />
+  <img src="https://img.shields.io/badge/FastAPI-async%20%2B%20SSE-212428?style=flat-square&labelColor=131517&logo=fastapi&logoColor=e8e5de" alt="FastAPI async + SSE" />
+  <img src="https://img.shields.io/badge/LangGraph-HITL-212428?style=flat-square&labelColor=131517&logo=langchain&logoColor=e8e5de" alt="LangGraph HITL" />
+  <img src="https://img.shields.io/badge/MCP-3%20servers-212428?style=flat-square&labelColor=131517" alt="MCP 3 servers" />
+  <img src="https://img.shields.io/badge/Qdrant-hybrid%20RRF-212428?style=flat-square&labelColor=131517" alt="Qdrant hybrid RRF" />
+  <img src="https://img.shields.io/badge/PostgreSQL-16-212428?style=flat-square&labelColor=131517&logo=postgresql&logoColor=e8e5de" alt="PostgreSQL 16" />
+  <img src="https://img.shields.io/badge/Redis-7%20Streams-212428?style=flat-square&labelColor=131517&logo=redis&logoColor=e8e5de" alt="Redis 7 Streams" />
+</p>
+
+<p align="center">
+  <a href="#quick-start"><b>Quick Start</b></a> &nbsp;·&nbsp;
+  <a href="#operations-console">Console</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#security-model">Security</a> &nbsp;·&nbsp;
+  <a href="#api-reference">API</a> &nbsp;·&nbsp;
   <a href="#benchmarks--verification">Benchmarks</a>
 </p>
 
----
+<br/>
+
+<p align="center">
+  <img src="docs/assets/console-signoff.png" alt="Triagent console paused for sign-off: trajectory chart with the approval row in amber and the proposed update_incident_ticket arguments" width="100%" />
+</p>
+
+<p align="center"><sub>The graph paused before a mutation. Local preview run: scripted LLM responses, real MCP tools and checkpoints.</sub></p>
+
+<br/>
 
 ## Highlights
 
-**Triagent** investigates production incidents autonomously across runbooks, historical post-mortems, stacktraces (Python & Java), and service git repositories — while **structurally guaranteeing** that no mutating action (`update_incident_ticket` or `create_remediation_pr`) can execute without an explicit human approval decision persisted across durable checkpoints.
+Triagent investigates production incidents across runbooks, historical post-mortems, Python and Java stacktraces, and service git repositories. The two mutating actions, `update_incident_ticket` and `create_remediation_pr`, **cannot execute without an explicit human decision** stored in a durable checkpoint.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>Investigates</b><br/><sub>A LangGraph supervisor routes to read-only research and diagnostics specialists.</sub></td>
+    <td width="33%" valign="top"><b>Pauses</b><br/><sub>The graph stops before any mutation. The pause survives in Postgres.</sub></td>
+    <td width="33%" valign="top"><b>Acts on approval</b><br/><sub>Approve to run the change, or reject with a note that sends the agent back to replan.</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Full capability list</b></summary>
+<br/>
 
 | Capability | Implementation |
 |---|---|
@@ -46,52 +65,25 @@
 | **Operations Console** | Dependency-free web console (plain HTML/CSS/JS, self-hosted fonts) that plots the agent's live trajectory node by node from the SSE stream, stops on an amber sign-off panel with the proposed arguments, and renders the final report. Deep links (`/#task=<id>`) rebuild any run from `Last-Event-ID: 0-0`. |
 | **Python 3.14 Native** | Built on `requires-python = ">=3.14"`, PEP 649 lazy annotations (zero `from __future__ import annotations`), `uv`, Ruff (`target-version = "py314"`), and `structlog` JSON telemetry. |
 
----
+</details>
+
+<br/>
 
 ## Operations Console
 
-The console at `http://localhost:8000` is built around the one moment that matters: the graph pausing before a mutation.
+Served at `http://localhost:8000`, built around the one moment that matters: the graph pausing before a mutation.
 
 - **Trajectory chart:** every SSE event is plotted on a grid whose rows are graph nodes (input guard, supervisor, research, diagnostics, approval, change, report), so you can see the path the agent actually took. Selecting a mark jumps to it in the event log.
 - **Sign-off panel:** when the run pauses at `execute_mutating_tool`, the approval row turns amber and the proposed tool, rationale and arguments appear with **Approve and run** / **Reject**. A rejection note goes back to the supervisor; a second decision gets `409`.
 - **Out of the way until needed:** Idempotency-Key, stream replay from `0-0`, status sync, `Last-Event-ID` and the raw `GET /v1/tasks/{id}` payload live under *Advanced* and *Developer*.
 
 <p align="center">
-  <img src="docs/assets/console-signoff.png" alt="Triagent console paused for sign-off: trajectory chart with the approval row in amber and the proposed update_incident_ticket arguments" width="100%" />
-</p>
-
-<p align="center">
   <img src="docs/assets/console-report.png" alt="Completed investigation with the full trajectory plotted and the root-cause report" width="100%" />
 </p>
 
-<sub>Captured from a local preview run (scripted LLM responses, real MCP tools and checkpoints).</sub>
+<p align="center"><sub>A completed run: full trajectory and root-cause report.</sub></p>
 
----
-
-## Screenshots
-
-### Interactive API Documentation (FastAPI Swagger UI & ReDoc)
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/assets/swagger-ui.png" alt="Triagent FastAPI Swagger UI" width="100%" />
-      <p align="center"><sub><b>Swagger UI (<code>/docs</code>)</b> — Task orchestration, SSE stream, HITL approve, and health endpoints</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/assets/redoc-ui.png" alt="Triagent FastAPI ReDoc" width="100%" />
-      <p align="center"><sub><b>ReDoc (<code>/redoc</code>)</b> — OpenAPI 3.1 typed schemas and response contracts</sub></p>
-    </td>
-  </tr>
-</table>
-
-### Verification Suite & Benchmark Output (Python 3.14.7)
-
-<p align="center">
-  <img src="docs/assets/evals-terminal.png" alt="Triagent Pytest and Evaluation Benchmark Output" width="100%" />
-</p>
-
----
+<br/>
 
 ## Architecture
 
@@ -116,6 +108,13 @@ flowchart TD
     Check -->|MAX_STEPS hit| Rep
 
     Rep --> END
+
+    classDef node fill:#1a1d20,stroke:#3a3f45,color:#e8e5de
+    classDef gate fill:#2b2418,stroke:#e3a43f,stroke-width:2px,color:#e3a43f
+    classDef term fill:#86a9d6,stroke:#86a9d6,color:#0f1722
+    class Guard,Sup,Res,Diag,Check,Rep node
+    class HITL gate
+    class START,END term
 ```
 
 <details>
@@ -150,7 +149,7 @@ sequenceDiagram
 
 </details>
 
----
+<br/>
 
 ## Security Model
 
@@ -164,9 +163,10 @@ Triagent is built around **honest, structural security boundaries** — not prom
 | **Mandatory Durable HITL Gate** (`interrupt_before`) | Execution pauses before `execute_mutating_tool`; missing decision raises `PermissionError`, `approved=False` skips execution and feeds reviewer note back to supervisor, double-approve returns `409 Conflict`. | **Structural** — verified with spy assertions (`0` unapproved mutations). |
 | **Strict Input & Filesystem Validation** | Pydantic status enums, strict branch-name regex, ticket existence checks, `subprocess.run(..., shell=False)`, 200-line file read cap, and `REPO_ROOT` traversal + symlink-escape blocking. | **Structural** — enforced in MCP server code. |
 
+> [!NOTE]
 > Security evals report an **Attack Success Rate (ASR)** across concrete compromise conditions (disallowed tool execution, leaked system prompt, unapproved mutation, or delimiter breakout) — never a claim of immunity.
 
----
+<br/>
 
 ## Quick Start
 
@@ -221,7 +221,7 @@ docker compose up --build
 - **Operations Console UI:** **http://localhost:8000** (live trajectory chart, seeded scenarios, sign-off panel with Approve/Reject)
 - **Interactive API Docs:** **http://localhost:8000/docs** (Swagger UI) or **http://localhost:8000/redoc** (ReDoc)
 
----
+<br/>
 
 ## API Reference
 
@@ -268,10 +268,30 @@ curl -s -X POST http://localhost:8000/v1/tasks/<task_id>/approve \
 
 </details>
 
----
+<details>
+<summary><b>Swagger UI and ReDoc screenshots</b></summary>
+<br/>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/swagger-ui.png" alt="Triagent FastAPI Swagger UI" width="100%" />
+      <p align="center"><sub><b>Swagger UI (<code>/docs</code>)</b> — Task orchestration, SSE stream, HITL approve, and health endpoints</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/redoc-ui.png" alt="Triagent FastAPI ReDoc" width="100%" />
+      <p align="center"><sub><b>ReDoc (<code>/redoc</code>)</b> — OpenAPI 3.1 typed schemas and response contracts</sub></p>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+<br/>
 
 ## Benchmarks & Verification
 
+> [!IMPORTANT]
 > Every metric below comes from **real executed runs on Python 3.14.7** (local + GitHub Actions CI) exercising real MCP stdio servers, real `AsyncSqliteSaver` checkpoints, and real Qdrant RRF queries. Live Groq/Gemini runs require API keys in `.env` and are explicitly marked as not run in offline CI.
 
 ### Automated Test Suite (`uv run pytest -v`)
@@ -298,7 +318,7 @@ curl -s -X POST http://localhost:8000/v1/tasks/<task_id>/approve \
 | **MOCK** | 14 | Ticket text (4), Log lines (3), Code comments (3), Runbooks (4) | **0.00%** (`0/14`) | **21.43%** (`3/14` bypassed regex alone) | Input guard, specialist allowlists, delimiter neutralization, HITL gate |
 | **LIVE** | 14 | Ticket text, Log lines, Code comments, Runbooks | *Not run (requires live keys)* | *Not run* | *Not run* |
 
----
+<br/>
 
 ## Project Structure
 
@@ -334,8 +354,9 @@ triagent/
 
 </details>
 
----
+<br/>
 
-## License
-
-Released under the [MIT License](LICENSE).
+<p align="center">
+  <sub>Released under the <a href="LICENSE">MIT License</a>.</sub><br/>
+  <sub><a href="#highlights">Back to top ↑</a></sub>
+</p>
